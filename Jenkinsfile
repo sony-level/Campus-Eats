@@ -4,10 +4,7 @@ pipeline {
     environment {
         PYTHON_VERSION = '3.13'
         // main/release/* = production// ENVIRONMENT selection based on branch
-        ENVIRONMENT = (
-            env.BRANCH_NAME == 'master' || 
-            env.BRANCH_NAME.startsWith('release/') 
-        ) ? 'production' : 'test'
+        ENVIRONMENT = getEnvironment()
         GITHUB_REPO = 'sony-level/Campus-Eats'
     }
 
@@ -195,4 +192,11 @@ pipeline {
             echo "Tests failed on ${env.ENVIRONMENT} environment. Check the reports."
         }
     }
+}
+
+def getEnvironment() {
+    if (env.BRANCH_NAME == 'master' || env.BRANCH_NAME.startsWith('release/')) {
+        return 'production'
+    }
+    return 'test'
 }
