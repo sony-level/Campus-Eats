@@ -2,7 +2,7 @@ pipeline {
     agent {
   docker {
     alwaysPull true
-    args '-v /home/jenkins/.cache:/home/jenkins/.cache'
+    args '-v /var/jenkins_home/workspace:/workspace -v /tmp:/tmp'
     image 'ghcr.io/sony-level/campus-eats-agent:latest'
     registryCredentialsId 'github-token'
     registryUrl 'ghcr.io'
