@@ -1,6 +1,6 @@
 pipeline {
  agent {
-        label 'campus-eats-agent'
+        label 'docker-agent linux python'
     }
 
 
