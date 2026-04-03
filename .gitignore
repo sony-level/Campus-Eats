@@ -17,7 +17,6 @@ node_modules/
 .DS_Store
 .vscode/
 .idea/
-Jenkinsfile
 
 # Build artifacts
 dist/
