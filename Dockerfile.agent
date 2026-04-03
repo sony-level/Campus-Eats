@@ -29,3 +29,8 @@ LABEL jenkins.agent.description="Agent complet pour Campus-Eats avec Python 3.13
  
 # Test de l'agent
 RUN echo "Agent ready for Campus-Eats project!"
+
+# Prerequisites for Jenkins Docker Cloud:
+# - Java is provided by jenkins/inbound-agent base image
+# - CMD must sit and wait forever
+CMD ["/bin/bash"]
