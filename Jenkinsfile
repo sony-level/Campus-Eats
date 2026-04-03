@@ -1,7 +1,5 @@
 pipeline {
- agent {
-        label 'docker-agent linux python'
-    }
+ agent any
 
 
 
