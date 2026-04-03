@@ -4,7 +4,7 @@ pipeline {
     alwaysPull true
     args '-v /var/jenkins_home/workspace:/workspace -v /tmp:/tmp'
     image 'ghcr.io/sony-level/campus-eats-agent:latest'
-    registryCredentialsId 'github-token'
+    registryCredentialsId 'ghcr-token'
     registryUrl 'ghcr.io'
   }
 }
