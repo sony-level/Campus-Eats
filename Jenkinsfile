@@ -19,60 +19,84 @@ pipeline {
         }
 
         // ===========================================
-        // STAGE 2 : Setup Python venv + dependencies
+        // STAGE 2 : Build
         // ===========================================
-        stage('Setup') {
-            steps {
-                sh '''
-                    cd backend
-                    python3 -m venv venv
-                    . venv/bin/activate
-                    pip install --upgrade pip
-                    pip install -r requirements.txt
-                    pip install -r services/auth/requirements.txt
-                    pip install -r services/user/requirements.txt
-                '''
-            }
-        }
-
-        // ===========================================
-        // STAGE 3 : Tests (feature/develop)
-        // ===========================================
-        stage('DB Tests') {
-            steps {
-                withCredentials([file(credentialsId: 'test-env-file', variable: 'ENV_FILE')]) {
-                    sh """
-                        cp \${ENV_FILE} /tmp/.env.test
-                        cd backend
-                        ln -sf /tmp/.env.test .env.test
-                        . venv/bin/activate
-                        mkdir -p reports
-                        ENVIRONMENT=${env.ENVIRONMENT} python -m pytest tests/test_db_connection.py -v --junitxml=reports/db-test-results.xml
-                        rm -f .env.test /tmp/.env.test
-                    """
+        stage('Build') {
+            stages {
+                stage('Create Venv') {
+                    steps {
+                        sh '''
+                            cd backend
+                            python3 -m venv venv
+                            . venv/bin/activate
+                            pip install --upgrade pip
+                        '''
+                    }
+                }
+                stage('Install Dependencies') {
+                    matrix {
+                        axes {
+                            axis {
+                                name 'SERVICE_DIR'
+                                values '.', 'services/auth', 'services/user'
+                            }
+                        }
+                        stages {
+                            stage('pip install') {
+                                steps {
+                                    sh """
+                                        cd backend
+                                        . venv/bin/activate
+                                        pip install -r ${SERVICE_DIR}/requirements.txt
+                                    """
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
 
-        stage('Auth Tests') {
-            steps {
-                sh """
-                    cd backend
-                    . venv/bin/activate
-                    mkdir -p reports
-                    ENVIRONMENT=${env.ENVIRONMENT} python -m pytest services/auth/tests/ -v --junitxml=reports/auth-test-results.xml || true
-                """
-            }
-        }
-
-        stage('User Tests') {
-            steps {
-                sh """
-                    cd backend
-                    . venv/bin/activate
-                    mkdir -p reports
-                    ENVIRONMENT=${env.ENVIRONMENT} python -m pytest services/user/tests/ -v --junitxml=reports/user-test-results.xml || true
-                """
+        // ===========================================
+        // STAGE 3 : Test
+        // ===========================================
+        stage('Test') {
+            parallel {
+                stage('DB Connection') {
+                    steps {
+                        withCredentials([file(credentialsId: 'test-env-file', variable: 'ENV_FILE')]) {
+                            sh """
+                                cp \${ENV_FILE} /tmp/.env.test
+                                cd backend
+                                ln -sf /tmp/.env.test .env.test
+                                . venv/bin/activate
+                                mkdir -p reports
+                                ENVIRONMENT=${env.ENVIRONMENT} python -m pytest tests/test_db_connection.py -v --junitxml=reports/db-test-results.xml
+                                rm -f .env.test /tmp/.env.test
+                            """
+                        }
+                    }
+                }
+                stage('Auth Service') {
+                    steps {
+                        sh """
+                            cd backend
+                            . venv/bin/activate
+                            mkdir -p reports
+                            ENVIRONMENT=${env.ENVIRONMENT} python -m pytest services/auth/tests/ -v --junitxml=reports/auth-test-results.xml || true
+                        """
+                    }
+                }
+                stage('User Service') {
+                    steps {
+                        sh """
+                            cd backend
+                            . venv/bin/activate
+                            mkdir -p reports
+                            ENVIRONMENT=${env.ENVIRONMENT} python -m pytest services/user/tests/ -v --junitxml=reports/user-test-results.xml || true
+                        """
+                    }
+                }
             }
         }
 
@@ -103,52 +127,64 @@ pipeline {
         }
 
         // ===========================================
-        // STAGE 5 : Production tests (master only)
+        // STAGE 5 : Production (master only)
         // ===========================================
-        stage('Prod DB Tests') {
+        stage('Production') {
             when {
                 branch 'master'
             }
-            steps {
-                withCredentials([file(credentialsId: 'prod-env-file', variable: 'ENV_FILE')]) {
-                    sh """
-                        cp \${ENV_FILE} /tmp/.env.prod
-                        cd backend
-                        ln -sf /tmp/.env.prod .env
-                        . venv/bin/activate
-                        mkdir -p reports
-                        ENVIRONMENT=${env.ENVIRONMENT} python -m pytest tests/test_db_connection.py -v --junitxml=reports/prod-db-test-results.xml
-                        rm -f .env /tmp/.env.prod
-                    """
+            stages {
+                stage('Prod Tests') {
+                    parallel {
+                        stage('Prod DB') {
+                            steps {
+                                withCredentials([file(credentialsId: 'prod-env-file', variable: 'ENV_FILE')]) {
+                                    sh """
+                                        cp \${ENV_FILE} /tmp/.env.prod
+                                        cd backend
+                                        ln -sf /tmp/.env.prod .env
+                                        . venv/bin/activate
+                                        mkdir -p reports
+                                        ENVIRONMENT=${env.ENVIRONMENT} python -m pytest tests/test_db_connection.py -v --junitxml=reports/prod-db-test-results.xml
+                                        rm -f .env /tmp/.env.prod
+                                    """
+                                }
+                            }
+                        }
+                        stage('Prod Auth') {
+                            steps {
+                                sh """
+                                    cd backend
+                                    . venv/bin/activate
+                                    mkdir -p reports
+                                    ENVIRONMENT=${env.ENVIRONMENT} python -m pytest services/auth/tests/ -v --junitxml=reports/prod-auth-test-results.xml || true
+                                """
+                            }
+                        }
+                        stage('Prod User') {
+                            steps {
+                                sh """
+                                    cd backend
+                                    . venv/bin/activate
+                                    mkdir -p reports
+                                    ENVIRONMENT=${env.ENVIRONMENT} python -m pytest services/user/tests/ -v --junitxml=reports/prod-user-test-results.xml || true
+                                """
+                            }
+                        }
+                    }
                 }
-            }
-        }
-
-        stage('Prod Auth Tests') {
-            when {
-                branch 'master'
-            }
-            steps {
-                sh """
-                    cd backend
-                    . venv/bin/activate
-                    mkdir -p reports
-                    ENVIRONMENT=${env.ENVIRONMENT} python -m pytest services/auth/tests/ -v --junitxml=reports/prod-auth-test-results.xml || true
-                """
-            }
-        }
-
-        stage('Prod User Tests') {
-            when {
-                branch 'master'
-            }
-            steps {
-                sh """
-                    cd backend
-                    . venv/bin/activate
-                    mkdir -p reports
-                    ENVIRONMENT=${env.ENVIRONMENT} python -m pytest services/user/tests/ -v --junitxml=reports/prod-user-test-results.xml || true
-                """
+                stage('Tag Release') {
+                    steps {
+                        withCredentials([usernamePassword(credentialsId: 'github-credentials', usernameVariable: 'GIT_USER', passwordVariable: 'GIT_TOKEN')]) {
+                            sh """
+                                git config --global user.name "\${GIT_USER}"
+                                git config --global user.email "\${GIT_USER}@users.noreply.github.com"
+                                git tag -a "release-\$(date +%Y-%m-%d)" -m "Production release \$(date +%Y-%m-%d)"
+                                git push https://\${GIT_USER}:\${GIT_TOKEN}@github.com/${GITHUB_REPO}.git --tags
+                            """
+                        }
+                    }
+                }
             }
         }
     }
@@ -160,16 +196,7 @@ pipeline {
         success {
             script {
                 if (env.BRANCH_NAME == 'master') {
-                    echo 'All production tests passed with real Supabase data!'
-                    withCredentials([usernamePassword(credentialsId: 'github-credentials', usernameVariable: 'GIT_USER', passwordVariable: 'GIT_TOKEN')]) {
-                        sh """
-                            git config --global user.name "\${GIT_USER}"
-                            git config --global user.email "\${GIT_USER}@users.noreply.github.com"
-                            git tag -a "release-\$(date +%Y-%m-%d)" -m "Production release \$(date +%Y-%m-%d)"
-                            git push https://\${GIT_USER}:\${GIT_TOKEN}@github.com/${GITHUB_REPO}.git --tags
-                        """
-                    }
-                    echo 'Production release tagged and pushed!'
+                    echo 'Production release tagged and deployed!'
                 } else if (env.BRANCH_NAME == 'develop') {
                     echo 'All test environment tests passed! PR created to master.'
                 } else {
