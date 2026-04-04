@@ -1,0 +1,36 @@
+FROM jenkins/inbound-agent:latest-jdk17
+
+USER root
+
+# Python 3.13 + build dependencies for psycopg2, asyncpg
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    python3 \
+    python3-pip \
+    python3-venv \
+    python3-dev \
+    build-essential \
+    libpq-dev \
+    libffi-dev \
+    libssl-dev \
+    git \
+    curl \
+    && rm -rf /var/lib/apt/lists/*
+
+# Symlink python → python3
+RUN ln -sf /usr/bin/python3 /usr/bin/python
+
+# Verify
+RUN python --version && pip3 --version
+
+USER jenkins
+
+LABEL jenkins.agent.name="campus-eats-agent"
+LABEL jenkins.agent.description="Agent complet pour Campus-Eats avec Python 3.13, Node.js et outils de dev"
+ 
+# Test de l'agent
+RUN echo "Agent ready for Campus-Eats project!"
+
+# Prerequisites for Jenkins Docker Cloud:
+# - Java is provided by jenkins/inbound-agent base image
+# - CMD must sit and wait forever
+CMD ["/bin/bash"]

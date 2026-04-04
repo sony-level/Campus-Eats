@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.venv/
+.env
+.env.*
+!.env.example
+.env.test
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Node
+node_modules/
+
+# OS / Editor
+.DS_Store
+.vscode/
+.idea/
+
+# Build artifacts
+dist/
+build/
