@@ -18,36 +18,34 @@ pipeline {
             }
         }
 
-        stage('Setup Environments') {
-            parallel {
-                stage('Setup Backend') {
-                    steps {
-                        sh '''
-                            cd backend
-                            python3 -m venv venv
-                            . venv/bin/activate
-                            pip install -r requirements.txt
-                        '''
+        stage('Create Virtual Environment') {
+            steps {
+                sh '''
+                    cd backend
+                    python3 -m venv venv
+                    . venv/bin/activate
+                    pip install --upgrade pip
+                '''
+            }
+        }
+
+        stage('Install Dependencies') {
+            matrix {
+                axes {
+                    axis {
+                        name 'SERVICE_DIR'
+                        values '.', 'services/auth', 'services/user'
                     }
                 }
-                stage('Setup Auth Service') {
-                    steps {
-                        sh '''
-                            cd backend/services/auth
-                            python3 -m venv venv
-                            . venv/bin/activate
-                            pip install -r requirements.txt
-                        '''
-                    }
-                }
-                stage('Setup User Service') {
-                    steps {
-                        sh '''
-                            cd backend/services/user
-                            python3 -m venv venv
-                            . venv/bin/activate
-                            pip install -r requirements.txt
-                        '''
+                stages {
+                    stage('pip install') {
+                        steps {
+                            sh """
+                                cd backend
+                                . venv/bin/activate
+                                pip install -r ${SERVICE_DIR}/requirements.txt
+                            """
+                        }
                     }
                 }
             }
@@ -74,20 +72,20 @@ pipeline {
                 stage('Auth Service Tests') {
                     steps {
                         sh """
-                            cd backend/services/auth
+                            cd backend
                             . venv/bin/activate
-                            mkdir -p ../../reports
-                            ENVIRONMENT=${env.ENVIRONMENT} python -m pytest tests/ -v --junitxml=../../reports/auth-test-results.xml || true
+                            mkdir -p reports
+                            ENVIRONMENT=${env.ENVIRONMENT} python -m pytest services/auth/tests/ -v --junitxml=reports/auth-test-results.xml || true
                         """
                     }
                 }
                 stage('User Service Tests') {
                     steps {
                         sh """
-                            cd backend/services/user
+                            cd backend
                             . venv/bin/activate
-                            mkdir -p ../../reports
-                            ENVIRONMENT=${env.ENVIRONMENT} python -m pytest tests/ -v --junitxml=../../reports/user-test-results.xml || true
+                            mkdir -p reports
+                            ENVIRONMENT=${env.ENVIRONMENT} python -m pytest services/user/tests/ -v --junitxml=reports/user-test-results.xml || true
                         """
                     }
                 }
@@ -144,20 +142,20 @@ pipeline {
                 stage('Prod Auth Tests') {
                     steps {
                         sh """
-                            cd backend/services/auth
+                            cd backend
                             . venv/bin/activate
-                            mkdir -p ../../reports
-                            ENVIRONMENT=${env.ENVIRONMENT} python -m pytest tests/ -v --junitxml=../../reports/prod-auth-test-results.xml || true
+                            mkdir -p reports
+                            ENVIRONMENT=${env.ENVIRONMENT} python -m pytest services/auth/tests/ -v --junitxml=reports/prod-auth-test-results.xml || true
                         """
                     }
                 }
                 stage('Prod User Tests') {
                     steps {
                         sh """
-                            cd backend/services/user
+                            cd backend
                             . venv/bin/activate
-                            mkdir -p ../../reports
-                            ENVIRONMENT=${env.ENVIRONMENT} python -m pytest tests/ -v --junitxml=../../reports/prod-user-test-results.xml || true
+                            mkdir -p reports
+                            ENVIRONMENT=${env.ENVIRONMENT} python -m pytest services/user/tests/ -v --junitxml=reports/prod-user-test-results.xml || true
                         """
                     }
                 }
