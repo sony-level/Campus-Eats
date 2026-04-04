@@ -1,16 +1,16 @@
 pipeline {
- agent any
-
-
+    agent any
 
     environment {
         PYTHON_VERSION = '3.13'
-        // main/release/* = production// ENVIRONMENT selection based on branch
         ENVIRONMENT = getEnvironment()
         GITHUB_REPO = 'sony-level/Campus-Eats'
     }
 
     stages {
+        // ===========================================
+        // STAGE 1 : Checkout
+        // ===========================================
         stage('Checkout') {
             steps {
                 checkout scm
@@ -18,86 +18,68 @@ pipeline {
             }
         }
 
-        stage('Create Virtual Environment') {
+        // ===========================================
+        // STAGE 2 : Setup Python venv + dependencies
+        // ===========================================
+        stage('Setup') {
             steps {
                 sh '''
                     cd backend
                     python3 -m venv venv
                     . venv/bin/activate
                     pip install --upgrade pip
+                    pip install -r requirements.txt
+                    pip install -r services/auth/requirements.txt
+                    pip install -r services/user/requirements.txt
                 '''
             }
         }
 
-        stage('Install Dependencies') {
-            matrix {
-                axes {
-                    axis {
-                        name 'SERVICE_DIR'
-                        values '.', 'services/auth', 'services/user'
-                    }
-                }
-                stages {
-                    stage('pip install') {
-                        steps {
-                            sh """
-                                cd backend
-                                . venv/bin/activate
-                                pip install -r ${SERVICE_DIR}/requirements.txt
-                            """
-                        }
-                    }
+        // ===========================================
+        // STAGE 3 : Tests (feature/develop)
+        // ===========================================
+        stage('DB Tests') {
+            steps {
+                withCredentials([file(credentialsId: 'test-env-file', variable: 'ENV_FILE')]) {
+                    sh """
+                        cp \${ENV_FILE} /tmp/.env.test
+                        cd backend
+                        ln -sf /tmp/.env.test .env.test
+                        . venv/bin/activate
+                        mkdir -p reports
+                        ENVIRONMENT=${env.ENVIRONMENT} python -m pytest tests/test_db_connection.py -v --junitxml=reports/db-test-results.xml
+                        rm -f .env.test /tmp/.env.test
+                    """
                 }
             }
         }
 
-        // =====================================================
-        // PHASE 1 : Tests avec base de test (feature/develop)
-        // =====================================================
-        stage('Run Tests') {
-            parallel {
-                stage('DB Connection Tests') {
-                    steps {
-                        withCredentials([file(credentialsId: 'test-env-file', variable: 'ENV_FILE')]) {
-                            sh """
-                                cp \${ENV_FILE} \${HOME}/.env.test
-                                cd backend
-                                ln -sf \${HOME}/.env.test .env.test
-                                . venv/bin/activate
-                                mkdir -p reports
-                                ENVIRONMENT=${env.ENVIRONMENT} python -m pytest tests/test_db_connection.py -v --junitxml=reports/db-test-results.xml
-                                rm -f .env.test \${HOME}/.env.test
-                            """
-                        }
-                    }
-                }
-                stage('Auth Service Tests') {
-                    steps {
-                        sh """
-                            cd backend
-                            . venv/bin/activate
-                            mkdir -p reports
-                            ENVIRONMENT=${env.ENVIRONMENT} python -m pytest services/auth/tests/ -v --junitxml=reports/auth-test-results.xml || true
-                        """
-                    }
-                }
-                stage('User Service Tests') {
-                    steps {
-                        sh """
-                            cd backend
-                            . venv/bin/activate
-                            mkdir -p reports
-                            ENVIRONMENT=${env.ENVIRONMENT} python -m pytest services/user/tests/ -v --junitxml=reports/user-test-results.xml || true
-                        """
-                    }
-                }
+        stage('Auth Tests') {
+            steps {
+                sh """
+                    cd backend
+                    . venv/bin/activate
+                    mkdir -p reports
+                    ENVIRONMENT=${env.ENVIRONMENT} python -m pytest services/auth/tests/ -v --junitxml=reports/auth-test-results.xml || true
+                """
             }
         }
 
-        // =====================================================
-        // PHASE 2 : Si tests OK sur develop, creer PR vers main
-        // =====================================================
-        stage('Create PR to master') {
+        stage('User Tests') {
+            steps {
+                sh """
+                    cd backend
+                    . venv/bin/activate
+                    mkdir -p reports
+                    ENVIRONMENT=${env.ENVIRONMENT} python -m pytest services/user/tests/ -v --junitxml=reports/user-test-results.xml || true
+                """
+            }
+        }
+
+        // ===========================================
+        // STAGE 4 : PR develop -> master
+        // ===========================================
+        stage('Create PR') {
             when {
                 branch 'develop'
             }
@@ -111,7 +93,7 @@ pipeline {
                             https://api.github.com/repos/${GITHUB_REPO}/pulls \
                             -d '{
                                 "title": "Release: Tests passed on develop - Ready for production",
-                                "body": "All tests passed on test environment.\\n\\nThis PR will trigger production tests with real Supabase data.\\n\\nBuild: #${env.BUILD_NUMBER}",
+                                "body": "All tests passed on test environment.\\n\\nBuild: #${env.BUILD_NUMBER}",
                                 "head": "develop",
                                 "base": "master"
                             }' || echo "PR already exists or creation failed"
@@ -120,49 +102,53 @@ pipeline {
             }
         }
 
-        // =====================================================
-        // PHASE 3 : Tests production avec donnees reelles (main)
-        // =====================================================
-        stage('Production Tests') {
+        // ===========================================
+        // STAGE 5 : Production tests (master only)
+        // ===========================================
+        stage('Prod DB Tests') {
             when {
                 branch 'master'
             }
-            parallel {
-                stage('Prod DB Tests') {
-                    steps {
-                        withCredentials([file(credentialsId: 'prod-env-file', variable: 'ENV_FILE')]) {
-                            sh """
-                                cp \${ENV_FILE} \${HOME}/.env
-                                cd backend
-                                ln -sf \${HOME}/.env .env
-                                . venv/bin/activate
-                                mkdir -p reports
-                                ENVIRONMENT=${env.ENVIRONMENT} python -m pytest tests/test_db_connection.py -v --junitxml=reports/prod-db-test-results.xml
-                                rm -f .env \${HOME}/.env
-                            """
-                        }
-                    }
+            steps {
+                withCredentials([file(credentialsId: 'prod-env-file', variable: 'ENV_FILE')]) {
+                    sh """
+                        cp \${ENV_FILE} /tmp/.env.prod
+                        cd backend
+                        ln -sf /tmp/.env.prod .env
+                        . venv/bin/activate
+                        mkdir -p reports
+                        ENVIRONMENT=${env.ENVIRONMENT} python -m pytest tests/test_db_connection.py -v --junitxml=reports/prod-db-test-results.xml
+                        rm -f .env /tmp/.env.prod
+                    """
                 }
-                stage('Prod Auth Tests') {
-                    steps {
-                        sh """
-                            cd backend
-                            . venv/bin/activate
-                            mkdir -p reports
-                            ENVIRONMENT=${env.ENVIRONMENT} python -m pytest services/auth/tests/ -v --junitxml=reports/prod-auth-test-results.xml || true
-                        """
-                    }
-                }
-                stage('Prod User Tests') {
-                    steps {
-                        sh """
-                            cd backend
-                            . venv/bin/activate
-                            mkdir -p reports
-                            ENVIRONMENT=${env.ENVIRONMENT} python -m pytest services/user/tests/ -v --junitxml=reports/prod-user-test-results.xml || true
-                        """
-                    }
-                }
+            }
+        }
+
+        stage('Prod Auth Tests') {
+            when {
+                branch 'master'
+            }
+            steps {
+                sh """
+                    cd backend
+                    . venv/bin/activate
+                    mkdir -p reports
+                    ENVIRONMENT=${env.ENVIRONMENT} python -m pytest services/auth/tests/ -v --junitxml=reports/prod-auth-test-results.xml || true
+                """
+            }
+        }
+
+        stage('Prod User Tests') {
+            when {
+                branch 'master'
+            }
+            steps {
+                sh """
+                    cd backend
+                    . venv/bin/activate
+                    mkdir -p reports
+                    ENVIRONMENT=${env.ENVIRONMENT} python -m pytest services/user/tests/ -v --junitxml=reports/prod-user-test-results.xml || true
+                """
             }
         }
     }
@@ -174,8 +160,7 @@ pipeline {
         success {
             script {
                 if (env.BRANCH_NAME == 'master') {
-                    echo 'All production tests passed with real Supabase data! Ready to deploy.'
-                    // Create tag for production release
+                    echo 'All production tests passed with real Supabase data!'
                     withCredentials([usernamePassword(credentialsId: 'github-credentials', usernameVariable: 'GIT_USER', passwordVariable: 'GIT_TOKEN')]) {
                         sh """
                             git config --global user.name "\${GIT_USER}"
@@ -186,7 +171,7 @@ pipeline {
                     }
                     echo 'Production release tagged and pushed!'
                 } else if (env.BRANCH_NAME == 'develop') {
-                    echo 'All test environment tests passed! PR created to master for production validation.'
+                    echo 'All test environment tests passed! PR created to master.'
                 } else {
                     echo "All tests passed on ${env.ENVIRONMENT} environment!"
                 }
