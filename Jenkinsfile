@@ -58,15 +58,17 @@ pipeline {
             parallel {
                 stage('DB Connection Tests') {
                     steps {
-                         withCredentials([file(credentialsId: 'test-env-file', variable: 'ENV_FILE')]) {
+                        withCredentials([file(credentialsId: 'test-env-file', variable: 'ENV_FILE')]) {
                             sh """
+                                cp \${ENV_FILE} \${HOME}/.env.test
                                 cd backend
-                                 cp \${ENV_FILE} .env.test
+                                ln -sf \${HOME}/.env.test .env.test
                                 . venv/bin/activate
                                 mkdir -p reports
                                 ENVIRONMENT=${env.ENVIRONMENT} python -m pytest tests/test_db_connection.py -v --junitxml=reports/db-test-results.xml
+                                rm -f .env.test \${HOME}/.env.test
                             """
-                         }
+                        }
                     }
                 }
                 stage('Auth Service Tests') {
@@ -130,11 +132,13 @@ pipeline {
                     steps {
                         withCredentials([file(credentialsId: 'prod-env-file', variable: 'ENV_FILE')]) {
                             sh """
+                                cp \${ENV_FILE} \${HOME}/.env
                                 cd backend
-                                cp \${ENV_FILE} .env
+                                ln -sf \${HOME}/.env .env
                                 . venv/bin/activate
                                 mkdir -p reports
                                 ENVIRONMENT=${env.ENVIRONMENT} python -m pytest tests/test_db_connection.py -v --junitxml=reports/prod-db-test-results.xml
+                                rm -f .env \${HOME}/.env
                             """
                         }
                     }
