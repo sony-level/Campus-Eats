@@ -14,6 +14,11 @@ pipeline {
         stage('Checkout') {
             steps {
                 checkout scm
+                script {
+                    def commitMsg = sh(script: 'git log -1 --pretty=%s', returnStdout: true).trim()
+                    currentBuild.displayName = "#${env.BUILD_NUMBER} - ${env.BRANCH_NAME}"
+                    currentBuild.description = commitMsg
+                }
                 echo "Branch: ${env.BRANCH_NAME} | Environment: ${env.ENVIRONMENT}"
             }
         }
