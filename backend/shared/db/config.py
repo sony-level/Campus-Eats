@@ -42,6 +42,9 @@ else:
         DATABASE_URL = f"postgresql://{USER}:{PASSWORD}@{HOST}:{PORT}/{DBNAME}"
 
 # Log safe information only (hide credentials)
-safe_host = HOST[:8] + "***" if len(HOST) > 8 else "***"
-safe_db_url = f"postgresql://***:***@{safe_host}:{PORT}/{DBNAME}"
-logger.info(f"Database configured for {ENVIRONMENT} environment: {safe_db_url}")
+if HOST:
+    safe_host = HOST[:8] + "***" if len(HOST) > 8 else "***"
+    safe_db_url = f"postgresql://***:***@{safe_host}:{PORT}/{DBNAME}"
+    logger.info(f"Database configured for {ENVIRONMENT} environment: {safe_db_url}")
+else:
+    logger.warning(f"Database HOST not set for {ENVIRONMENT} environment. Check your .env file.")
