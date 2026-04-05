@@ -181,12 +181,13 @@ pipeline {
                 echo "Unit tests passed on ${env.BRANCH_NAME}. Creating PR to develop..."
                 withCredentials([string(credentialsId: 'github-token', variable: 'GITHUB_TOKEN')]) {
                     script {
-                        def prTitle = "PR: ${env.BRANCH_NAME} -> develop [Build #${env.BUILD_NUMBER}]"
+                        def buildNum = env.BUILD_NUMBER
+                        def prTitle = "PR: ${env.BRANCH_NAME} -> develop [Build #${buildNum}]"
                         def prBody = """## Summary
 Automated PR from branch `${env.BRANCH_NAME}` after unit tests passed.
 
 ## CI Results
-- **Build**: #${env.BUILD_NUMBER}
+- **Build**: #${buildNum}
 - **Branch**: `${env.BRANCH_NAME}`
 - **Tests**: Unit tests only (integration tests run on develop)
 
@@ -232,12 +233,13 @@ Automated PR from branch `${env.BRANCH_NAME}` after unit tests passed.
                 echo "Integration tests passed on develop. Creating PR to master..."
                 withCredentials([string(credentialsId: 'github-token', variable: 'GITHUB_TOKEN')]) {
                     script {
-                        def prTitle = "PR: develop -> master [Build #${env.BUILD_NUMBER}]"
+                        def buildNum = env.BUILD_NUMBER
+                        def prTitle = "PR: develop -> master [Build #${buildNum}]"
                         def prBody = """## Summary
 Automated PR from `develop` after all integration tests passed.
 
 ## CI Results
-- **Build**: #${env.BUILD_NUMBER}
+- **Build**: #${buildNum}
 - **Branch**: `develop`
 - **Environment**: `test`
 
@@ -290,7 +292,7 @@ Automated PR from `develop` after all integration tests passed.
                     sh """
                         git config --global user.name "\${GIT_USER}"
                         git config --global user.email "\${GIT_USER}@users.noreply.github.com"
-                        git tag -a "release-\$(date +%Y-%m-%d)" -m "Production release \$(date +%Y-%m-%d)"
+                        git tag -a "release-\$(date +%Y-%m-%d-%H-%M)" -m "Production release \$(date +%Y-%m-%d %H:%M)"
                         git push https://\${GIT_USER}:\${GIT_TOKEN}@github.com/${GITHUB_REPO}.git --tags
                     """
                 }
