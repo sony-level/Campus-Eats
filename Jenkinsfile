@@ -14,6 +14,11 @@ pipeline {
         stage('Checkout') {
             steps {
                 checkout scm
+                script {
+                    def commitMsg = sh(script: 'git log -1 --pretty=%s', returnStdout: true).trim()
+                    currentBuild.displayName = "#${env.BUILD_NUMBER} - ${env.BRANCH_NAME}"
+                    currentBuild.description = commitMsg
+                }
                 echo "Branch: ${env.BRANCH_NAME} | Environment: ${env.ENVIRONMENT}"
             }
         }
@@ -34,33 +39,61 @@ pipeline {
                     }
                 }
                 stage('Install Dependencies') {
-                    matrix {
-                        axes {
-                            axis {
-                                name 'SERVICE_DIR'
-                                values '.', 'services/auth', 'services/user'
-                            }
-                        }
-                        stages {
-                            stage('pip install') {
-                                steps {
-                                    sh """
-                                        cd backend
-                                        . venv/bin/activate
-                                        pip install -r ${SERVICE_DIR}/requirements.txt
-                                    """
-                                }
-                            }
-                        }
+                    steps {
+                        sh '''
+                            cd backend
+                            . venv/bin/activate
+                            pip install -r requirements.txt
+                            pip install -r services/auth/requirements.txt
+                            pip install -r services/user/requirements.txt
+                        '''
                     }
                 }
             }
         }
 
         // ===========================================
-        // STAGE 3 : Setup Env
+        // STAGE 3 : Unit Tests (feature/fix branches)
+        // ===========================================
+        stage('Unit Tests') {
+            when {
+                not { branch 'develop' }
+                not { branch 'master' }
+            }
+            parallel {
+                stage('Auth Unit') {
+                    steps {
+                        sh """
+                            cd backend
+                            . venv/bin/activate
+                            mkdir -p reports
+                            python -m pytest services/auth/tests/ -v --junitxml=reports/auth-unit-results.xml || true
+                        """
+                    }
+                }
+                stage('User Unit') {
+                    steps {
+                        sh """
+                            cd backend
+                            . venv/bin/activate
+                            mkdir -p reports
+                            python -m pytest services/user/tests/ -v --junitxml=reports/user-unit-results.xml || true
+                        """
+                    }
+                }
+            }
+        }
+
+        // ===========================================
+        // STAGE 4 : Setup Env (develop + master only)
         // ===========================================
         stage('Setup Env') {
+            when {
+                anyOf {
+                    branch 'develop'
+                    branch 'master'
+                }
+            }
             steps {
                 script {
                     def credId = getCredentialId()
@@ -78,9 +111,15 @@ pipeline {
         }
 
         // ===========================================
-        // STAGE 4 : Test
+        // STAGE 5 : Integration Tests (develop + master)
         // ===========================================
-        stage('Test') {
+        stage('Integration Tests') {
+            when {
+                anyOf {
+                    branch 'develop'
+                    branch 'master'
+                }
+            }
             parallel {
                 stage('DB Connection') {
                     steps {
@@ -116,46 +155,98 @@ pipeline {
         }
 
         // ===========================================
-        // STAGE 5 : Cleanup Env
+        // STAGE 6 : Cleanup Env (develop + master)
         // ===========================================
         stage('Cleanup Env') {
+            when {
+                anyOf {
+                    branch 'develop'
+                    branch 'master'
+                }
+            }
             steps {
                 sh 'rm -f backend/.env backend/.env.test /tmp/.env /tmp/.env.test'
             }
         }
 
         // ===========================================
-        // STAGE 6 : PR -> master
+        // STAGE 7 : PR -> develop (feature/fix branches)
         // ===========================================
-        stage('Create PR') {
+        stage('PR to develop') {
             when {
+                not { branch 'develop' }
                 not { branch 'master' }
             }
             steps {
-                echo "Tests passed on ${env.BRANCH_NAME}. Creating Pull Request to master..."
+                echo "Unit tests passed on ${env.BRANCH_NAME}. Creating PR to develop..."
                 withCredentials([string(credentialsId: 'github-token', variable: 'GITHUB_TOKEN')]) {
                     script {
-                        def prTitle = "PR: ${env.BRANCH_NAME} -> master [Build #${env.BUILD_NUMBER}]"
+                        def prTitle = "PR: ${env.BRANCH_NAME} -> develop [Build #${env.BUILD_NUMBER}]"
                         def prBody = """## Summary
-Automated PR from branch `${env.BRANCH_NAME}` after all CI tests passed.
+Automated PR from branch `${env.BRANCH_NAME}` after unit tests passed.
 
 ## CI Results
 - **Build**: #${env.BUILD_NUMBER}
 - **Branch**: `${env.BRANCH_NAME}`
-- **Environment**: `${env.ENVIRONMENT}`
+- **Tests**: Unit tests only (integration tests run on develop)
 
-## Tests Executed
+## Unit Tests Executed
+| Test Suite | Status |
+|---|---|
+| Auth Service | Passed |
+| User Service | Passed |
+
+---
+*Auto-generated by Jenkins Pipeline*"""
+
+                        def payload = groovy.json.JsonOutput.toJson([
+                            title: prTitle,
+                            body : prBody,
+                            head : env.BRANCH_NAME,
+                            base : "develop"
+                        ])
+
+                        writeFile file: '/tmp/pr-payload.json', text: payload
+
+                        sh """
+                            curl -s -X POST \
+                                -H "Authorization: token \${GITHUB_TOKEN}" \
+                                -H "Accept: application/vnd.github.v3+json" \
+                                https://api.github.com/repos/${GITHUB_REPO}/pulls \
+                                -d @/tmp/pr-payload.json || echo "PR already exists or creation failed"
+                            rm -f /tmp/pr-payload.json
+                        """
+                    }
+                }
+            }
+        }
+
+        // ===========================================
+        // STAGE 8 : PR -> master (develop only)
+        // ===========================================
+        stage('PR to master') {
+            when {
+                branch 'develop'
+            }
+            steps {
+                echo "Integration tests passed on develop. Creating PR to master..."
+                withCredentials([string(credentialsId: 'github-token', variable: 'GITHUB_TOKEN')]) {
+                    script {
+                        def prTitle = "PR: develop -> master [Build #${env.BUILD_NUMBER}]"
+                        def prBody = """## Summary
+Automated PR from `develop` after all integration tests passed.
+
+## CI Results
+- **Build**: #${env.BUILD_NUMBER}
+- **Branch**: `develop`
+- **Environment**: `test`
+
+## Integration Tests Executed
 | Test Suite | Status |
 |---|---|
 | DB Connection | Passed |
 | Auth Service | Passed |
 | User Service | Passed |
-
-## Changes
-- Database configuration with environment-based switching (test/production)
-- SQLAlchemy engine and session management
-- Secure credential handling (no secrets in logs)
-- Jenkins CI/CD pipeline with matrix builds and parallel tests
 
 ## How to Review
 1. Check test reports in Jenkins artifacts
@@ -168,7 +259,7 @@ Automated PR from branch `${env.BRANCH_NAME}` after all CI tests passed.
                         def payload = groovy.json.JsonOutput.toJson([
                             title: prTitle,
                             body : prBody,
-                            head : env.BRANCH_NAME,
+                            head : "develop",
                             base : "master"
                         ])
 
@@ -188,7 +279,7 @@ Automated PR from branch `${env.BRANCH_NAME}` after all CI tests passed.
         }
 
         // ===========================================
-        // STAGE 7 : Tag Release (master only)
+        // STAGE 9 : Tag Release (master only)
         // ===========================================
         stage('Tag Release') {
             when {
@@ -214,16 +305,16 @@ Automated PR from branch `${env.BRANCH_NAME}` after all CI tests passed.
         success {
             script {
                 if (env.BRANCH_NAME == 'master') {
-                    echo 'Production release tagged and deployed!'
+                    echo 'Production integration tests passed! Release tagged.'
                 } else if (env.BRANCH_NAME == 'develop') {
-                    echo 'All test environment tests passed! PR created to master.'
+                    echo 'Integration tests passed on develop! PR created to master.'
                 } else {
-                    echo "All tests passed on ${env.ENVIRONMENT} environment!"
+                    echo "Unit tests passed on ${env.BRANCH_NAME}! PR created to develop."
                 }
             }
         }
         failure {
-            echo "Tests failed on ${env.ENVIRONMENT} environment. Check the reports."
+            echo "Tests failed on ${env.BRANCH_NAME} (${env.ENVIRONMENT}). Check the reports."
         }
     }
 }

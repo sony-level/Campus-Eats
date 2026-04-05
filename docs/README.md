@@ -4,7 +4,7 @@ A microservice-based food ordering platform for campus environments.
 
 ## Architecture
 
-![Architecture Diagram](docs/archi.png)
+![Architecture Diagram](archi.png)
 
 
 ## Quick Start
