@@ -67,6 +67,7 @@ pipeline {
                     def envFile = getEnvFileName()
                     withCredentials([file(credentialsId: credId, variable: 'ENV_FILE')]) {
                         sh """
+                            rm -f /tmp/${envFile} || true
                             cp \${ENV_FILE} /tmp/${envFile}
                             cd backend
                             ln -sf /tmp/${envFile} ${envFile}
