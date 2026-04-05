@@ -34,24 +34,14 @@ pipeline {
                     }
                 }
                 stage('Install Dependencies') {
-                    matrix {
-                        axes {
-                            axis {
-                                name 'SERVICE_DIR'
-                                values '.', 'services/auth', 'services/user'
-                            }
-                        }
-                        stages {
-                            stage('pip install') {
-                                steps {
-                                    sh """
-                                        cd backend
-                                        . venv/bin/activate
-                                        pip install -r ${SERVICE_DIR}/requirements.txt
-                                    """
-                                }
-                            }
-                        }
+                    steps {
+                        sh '''
+                            cd backend
+                            . venv/bin/activate
+                            pip install -r requirements.txt
+                            pip install -r services/auth/requirements.txt
+                            pip install -r services/user/requirements.txt
+                        '''
                     }
                 }
             }
