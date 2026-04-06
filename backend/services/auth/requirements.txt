@@ -1,8 +1,12 @@
 fastapi
 uvicorn[standard]
 pydantic
+pydantic-settings
+pydantic[email]
 python-multipart
 httpx
 python-dotenv
 sqlalchemy
 psycopg2-binary
+pytest
+pytest-asyncio
