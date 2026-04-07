@@ -32,8 +32,8 @@ class Settings(BaseSettings):
     SUPABASE_JWT_SECRET: str = os.getenv("SUPABASE_JWT_SECRET", "")
 
     # Downstream services
-    AUTH_SERVICE_URL: str = os.getenv("AUTH_SERVICE_URL", "http://localhost:8001")
-    USER_SERVICE_URL: str = os.getenv("USER_SERVICE_URL", "http://localhost:8002")
+    AUTH_SERVICE_URL: str = os.getenv("AUTH_SERVICE_URL", "http://localhost:8080")
+    USER_SERVICE_URL: str = os.getenv("USER_SERVICE_URL", "http://localhost:8080")
 
     # CORS
     CORS_ORIGINS: str = os.getenv("CORS_ORIGINS", "http://localhost:3000,http://localhost:5173")
