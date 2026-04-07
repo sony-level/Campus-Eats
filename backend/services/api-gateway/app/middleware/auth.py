@@ -24,6 +24,10 @@ PUBLIC_PATHS = [
     "/v1/auth/email/forgot-password",
     "/v1/auth/email/reset-password",
     "/v1/auth/refresh",
+    # User public profiles (auth optional — user service handles visibility)
+    "/v1/users/by-username",
+    # Internal service-to-service routes
+    "/v1/internal",
     "/docs",
     "/redoc",
     "/openapi.json",
