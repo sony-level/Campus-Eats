@@ -16,6 +16,8 @@ services:
     depends_on:
       auth:
         condition: service_healthy
+      user:
+        condition: service_healthy
     restart: unless-stopped
     networks:
       - campus-network
@@ -34,6 +36,34 @@ services:
       - ENVIRONMENT=production
       - USER_SERVICE_BASE_URL=http://user:8002
     restart: unless-stopped
+    networks:
+      - campus-network
+
+  # ─── User Service ──────────────────────────────────────────
+  user:
+    build:
+      context: .
+      dockerfile: services/user/Dockerfile
+    container_name: campus-eats-user
+    ports:
+      - "8002:8002"
+    env_file:
+      - .env
+    environment:
+      - ENVIRONMENT=production
+    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:8002/health')",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     networks:
       - campus-network
 
