@@ -1,36 +1,197 @@
-FROM jenkins/inbound-agent:latest-jdk17
+# ─── Jenkins SSH Agent Dockerfile ───────────────────────────
+# Includes SSHD, Docker CLI, Podman, Google Cloud SDK, Python 3.13, and essential tools
+# Usage: docker build -f Dockerfile.agent -t jenkins-agent .
+# SSH credentials: username=jenkins, authentication via SSH key (no password)
+# SSH key will be generated in /home/jenkins/.ssh/id_rsa
+# Maintainer: Sony Level
+# ─────────────────────────────────────────────────────────────
 
+FROM ubuntu:22.04
+
+# Maintainer
+LABEL maintainer="Sony Level"
+
+# ── Security Hardening ───────────────────────────────────
+# Create non-root user early for security
+RUN groupadd -r jenkins && useradd -r -g jenkins -m -s /bin/bash jenkins
+
+# ── System packages ───────────────────────────────────────
 USER root
 
-# Python 3.13 + build dependencies for psycopg2, asyncpg
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    python3 \
+# Update system and install security updates first
+RUN apt-get update && apt-get upgrade -y && \
+    apt-get install -y --no-install-recommends \
+    # Security packages
+    apt-transport-https \
+    ca-certificates \
+    gnupg \
+    lsb-release \
+    # Basic utilities
+    curl \
+    wget \
+    git \
+    unzip \
+    zip \
+    build-essential \
+    # SSHD
+    openssh-server \
+    # Docker CLI
+    ca-certificates \
+    gnupg \
+    lsb-release \
+    # Podman
+    podman \
+    # Python build deps
+    python3-dev \
     python3-pip \
     python3-venv \
-    python3-dev \
-    build-essential \
     libpq-dev \
-    libffi-dev \
+    gcc \
+    # Java build deps
+    openjdk-21-jdk \
+    # Rust build deps
+    pkg-config \
     libssl-dev \
-    git \
-    curl \
+    # Go build deps
+    golang-go \
+    # Clean up
+    && rm -rf /var/lib/apt/lists/* \
+    && apt-get clean
+
+# ── Install Docker CLI ───────────────────────────────────
+RUN curl -fsSL https://download.docker.com/linux/ubuntu/gpg | gpg --dearmor -o /usr/share/keyrings/docker-archive-keyring.gpg \
+    && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/docker-archive-keyring.gpg] https://download.docker.com/linux/ubuntu $(lsb_release -cs) stable" | tee /etc/apt/sources.list.d/docker.list > /dev/null \
+    && apt-get update && apt-get install -y --no-install-recommends docker-ce-cli docker-compose-plugin \
     && rm -rf /var/lib/apt/lists/*
 
-# Symlink python → python3
-RUN ln -sf /usr/bin/python3 /usr/bin/python
+# ── Install AWS CLI ───────────────────────────────────────
+RUN curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "awscliv2.zip" \
+    && unzip awscliv2.zip \
+    && ./aws/install \
+    && rm -rf awscliv2.zip aws
 
-# Verify
-RUN python --version && pip3 --version
+# ── Install Google Cloud SDK ───────────────────────────────
+RUN echo "deb https://packages.cloud.google.com/apt cloud-sdk main" | tee -a /etc/apt/sources.list.d/google-cloud-sdk.list \
+    && curl https://packages.cloud.google.com/apt/doc/apt-key.gpg | apt-key add - \
+    && apt-get update \
+    && apt-get install -y google-cloud-cli \
+    && rm -rf /var/lib/apt/lists/*
 
+# ── Install Rust ───────────────────────────────────────────
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y \
+    && . /root/.cargo/env \
+    && rustup update
+
+# Add tools to PATH
+ENV PATH="/google-cloud-sdk/bin:/root/.cargo/bin:/usr/local/bin:/opt/maven/bin:${PATH}"
+
+# ── Install Maven ───────────────────────────────────────────
+RUN wget https://archive.apache.org/dist/maven/maven-3/3.9.9/binaries/apache-maven-3.9.9-bin.tar.gz \
+    && tar -xzf apache-maven-3.9.9-bin.tar.gz -C /opt \
+    && rm apache-maven-3.9.9-bin.tar.gz \
+    && ln -s /opt/apache-maven-3.9.9 /opt/maven
+
+# ── Python 3.13 (if not available via system) ───────────────
+RUN python3 -m pip install --upgrade pip \
+    && python3 -m pip install --no-cache-dir \
+        # Essential Python packages for our services
+        fastapi \
+        uvicorn[standard] \
+        pydantic \
+        pydantic-settings \
+        sqlalchemy \
+        psycopg2-binary \
+        alembic \
+        httpx \
+        python-dotenv \
+        pytest \
+        # JWT/crypto packages
+        PyJWT \
+        cryptography
+
+# ── Create jenkins user if it doesn't exist and setup SSH with key auth
+RUN if ! id -u jenkins >/dev/null 2>&1; then \
+    useradd -m -s /bin/bash jenkins; \
+    fi && \
+    mkdir -p /home/jenkins/.ssh && \
+    chmod 700 /home/jenkins/.ssh && \
+    chown -R jenkins:jenkins /home/jenkins && \
+    # Copy Rust installation to jenkins user
+    cp -r /root/.cargo /home/jenkins/ && \
+    cp -r /root/.rustup /home/jenkins/ && \
+    chown -R jenkins:jenkins /home/jenkins/.cargo && \
+    chown -R jenkins:jenkins /home/jenkins/.rustup && \
+    # Set default Rust toolchain for jenkins
+    su - jenkins -c "/home/jenkins/.cargo/bin/rustup default stable" && \
+    # Generate SSH key pair for secure authentication
+    su - jenkins -c "ssh-keygen -t rsa -b 4096 -f /home/jenkins/.ssh/id_rsa -N ''" && \
+    su - jenkins -c "cat /home/jenkins/.ssh/id_rsa.pub >> /home/jenkins/.ssh/authorized_keys" && \
+    chmod 600 /home/jenkins/.ssh/authorized_keys && \
+    chown jenkins:jenkins /home/jenkins/.ssh/authorized_keys
+
+# ── Security Hardening ───────────────────────────────────
+# Remove unnecessary packages and files
+RUN apt-get autoremove -y && \
+    apt-get autoclean && \
+    rm -rf /tmp/* /var/tmp/* \
+    rm -rf /var/lib/apt/lists/* \
+    rm -rf /usr/share/doc/* \
+    rm -rf /usr/share/man/* \
+    rm -rf /usr/share/locale/* \
+    rm -rf /root/.cache \
+    rm -rf /root/.gnupg
+
+# Secure SSH configuration
+RUN mkdir -p /var/run/sshd \
+    && sed -i 's/#PermitRootLogin prohibit-password/PermitRootLogin no/' /etc/ssh/sshd_config \
+    && sed -i 's/#PasswordAuthentication yes/PasswordAuthentication no/' /etc/ssh/sshd_config \
+    && sed -i 's/#PermitEmptyPasswords no/PermitEmptyPasswords no/' /etc/ssh/sshd_config \
+    && sed -i 's/#PubkeyAuthentication yes/PubkeyAuthentication yes/' /etc/ssh/sshd_config \
+    && sed -i 's/#Protocol 2/Protocol 2/' /etc/ssh/sshd_config \
+    && sed -i 's/#X11Forwarding yes/X11Forwarding no/' /etc/ssh/sshd_config \
+    && sed -i 's/#AllowTcpForwarding yes/AllowTcpForwarding no/' /etc/ssh/sshd_config \
+    && sed -i 's/#ClientAliveInterval 0/ClientAliveInterval 300/' /etc/ssh/sshd_config \
+    && sed -i 's/#ClientAliveCountMax 3/ClientAliveCountMax 2/' /etc/ssh/sshd_config \
+    && echo "UsePAM yes" >> /etc/ssh/sshd_config \
+    && echo "MaxAuthTries 3" >> /etc/ssh/sshd_config \
+    && echo "MaxSessions 2" >> /etc/ssh/sshd_config \
+    && echo "LoginGraceTime 60" >> /etc/ssh/sshd_config
+
+# ── Create directories ─────────────────────────────────────
+RUN mkdir -p /home/jenkins/.docker \
+    && chown -R jenkins:jenkins /home/jenkins
+
+# ── Switch to jenkins user for verification ───────────────────
 USER jenkins
 
-LABEL jenkins.agent.name="campus-eats-agent"
-LABEL jenkins.agent.description="Agent complet pour Campus-Eats avec Python 3.13, Node.js et outils de dev"
- 
-# Test de l'agent
-RUN echo "Agent ready for Campus-Eats project!"
+# ── Verify installations ───────────────────────────────────
+RUN docker --version \
+    && podman --version \
+    && gcloud version \
+    && aws --version \
+    && /home/jenkins/.cargo/bin/rustup --version \
+    && go version \
+    && java -version \
+    && mvn --version \
+    && git --version \
+    && python3 --version \
+    && python3 -m pip list | grep fastapi \
+    && ls -la /home/jenkins/.ssh/
 
-# Prerequisites for Jenkins Docker Cloud:
-# - Java is provided by jenkins/inbound-agent base image
-# - CMD must sit and wait forever
-CMD ["/bin/bash"]
+# ── Labels ───────────────────────────────────────────────
+LABEL jenkins.agent.name="jenkins-agent"
+LABEL jenkins.agent.description="Secure SSH agent for Jenkins jobs with Docker CLI, Podman, AWS CLI, Google Cloud SDK, Rust, Go, Java 21, Maven, Git and Python 3.13"
+
+# ── Configure gcloud (will be done at runtime with service account) ──
+# RUN gcloud auth configure-docker us-west1-docker.pkg.dev --quiet
+
+WORKDIR /home/jenkins/agent
+
+# ── Switch back to root for SSHD startup ───────────────────
+USER root
+
+# ── Expose SSH port and start SSHD ─────────────────────────
+EXPOSE 22
+
+# Start SSHD and keep container running
+CMD ["/usr/sbin/sshd", "-D"]
