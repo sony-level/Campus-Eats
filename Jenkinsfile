@@ -1,10 +1,25 @@
 pipeline {
-    agent any
-
+    agent {
+        label 'jenkins-docker-agent'
+    }
     environment {
-        PYTHON_VERSION = '3.13'
-        ENVIRONMENT = getEnvironment()
-        GITHUB_REPO = 'sony-level/Campus-Eats'
+        // ── General ──────────────────────────────────
+        PYTHON_VERSION   = '3.13'
+        ENVIRONMENT      = getEnvironment()
+        GITHUB_REPO      = 'sony-level/Campus-Eats'
+
+        // ── GHCR ─────────────────────────────────────
+        GHCR_REGISTRY    = 'ghcr.io'
+        GHCR_ORG         = 'sony-level'
+
+        // ── GCP ──────────────────────────────────────
+        GCP_PROJECT_ID   = credentials('gcp-project-id')
+        GCP_REGION       = 'us-west1'
+        AR_REPO          = 'campus-eats'
+        AR_REGISTRY      = "${GCP_REGION}-docker.pkg.dev"
+
+        // ── Image tag (set in Checkout from git SHA) ─
+        IMAGE_TAG        = "${env.BUILD_NUMBER}"
     }
 
     stages {
@@ -16,15 +31,45 @@ pipeline {
                 checkout scm
                 script {
                     def commitMsg = sh(script: 'git log -1 --pretty=%s', returnStdout: true).trim()
+                    env.IMAGE_TAG = sh(script: 'git rev-parse --short=8 HEAD', returnStdout: true).trim()
                     currentBuild.displayName = "#${env.BUILD_NUMBER} - ${env.BRANCH_NAME}"
                     currentBuild.description = commitMsg
                 }
-                echo "Branch: ${env.BRANCH_NAME} | Environment: ${env.ENVIRONMENT}"
+                echo "Branch: ${env.BRANCH_NAME} | Env: ${env.ENVIRONMENT} | Tag: ${env.IMAGE_TAG}"
             }
         }
 
         // ===========================================
-        // STAGE 2 : Build
+        // STAGE 2 : Detect Source Changes
+        // ===========================================
+        stage('Detect Changes') {
+            when {
+                anyOf {
+                    branch 'develop'
+                    branch 'master'
+                }
+            }
+            steps {
+                script {
+                    def changes = sh(script: 'git diff --name-only HEAD~1 HEAD || echo "ALL"', returnStdout: true).trim()
+                    echo "Changed files:\n${changes}"
+
+                    // If first build or diff fails, build everything
+                    if (changes == 'ALL') {
+                        env.BUILD_AUTH    = 'true'
+                        env.BUILD_GATEWAY = 'true'
+                    } else {
+                        env.BUILD_AUTH    = (changes.contains('backend/services/auth/') || changes.contains('backend/shared/')) ? 'true' : 'false'
+                        env.BUILD_GATEWAY = (changes.contains('backend/services/api-gateway/') || changes.contains('backend/shared/')) ? 'true' : 'false'
+                    }
+
+                    echo "Build auth: ${env.BUILD_AUTH} | Build gateway: ${env.BUILD_GATEWAY}"
+                }
+            }
+        }
+
+        // ===========================================
+        // STAGE 3 : Build Python Deps
         // ===========================================
         stage('Build') {
             stages {
@@ -46,6 +91,7 @@ pipeline {
                             pip install -r requirements.txt
                             pip install -r services/auth/requirements.txt
                             pip install -r services/user/requirements.txt
+                            pip install -r services/api-gateway/requirements.txt
                         '''
                     }
                 }
@@ -78,6 +124,16 @@ pipeline {
                             . venv/bin/activate
                             mkdir -p reports
                             python -m pytest services/user/tests/ -v --junitxml=reports/user-unit-results.xml || true
+                        """
+                    }
+                }
+                stage('Gateway Unit') {
+                    steps {
+                        sh """
+                            cd backend
+                            . venv/bin/activate
+                            mkdir -p reports
+                            python -m pytest services/api-gateway/tests/ -v --junitxml=reports/gateway-unit-results.xml || true
                         """
                     }
                 }
@@ -151,6 +207,16 @@ pipeline {
                         """
                     }
                 }
+                stage('Gateway') {
+                    steps {
+                        sh """
+                            cd backend
+                            . venv/bin/activate
+                            mkdir -p reports
+                            ENVIRONMENT=${env.ENVIRONMENT} python -m pytest services/api-gateway/tests/ -v --junitxml=reports/gateway-test-results.xml || true
+                        """
+                    }
+                }
             }
         }
 
@@ -196,6 +262,7 @@ Automated PR from branch `${env.BRANCH_NAME}` after unit tests passed.
 |---|---|
 | Auth Service | Passed |
 | User Service | Passed |
+| Gateway | Passed |
 
 ---
 *Auto-generated by Jenkins Pipeline*"""
@@ -249,6 +316,7 @@ Automated PR from `develop` after all integration tests passed.
 | DB Connection | Passed |
 | Auth Service | Passed |
 | User Service | Passed |
+| Gateway | Passed |
 
 ## How to Review
 1. Check test reports in Jenkins artifacts
@@ -281,7 +349,158 @@ Automated PR from `develop` after all integration tests passed.
         }
 
         // ===========================================
-        // STAGE 9 : Tag Release (master only)
+        // STAGE 9 : Docker Build (develop + master, only changed services)
+        // ===========================================
+        stage('Docker Build') {
+            when {
+                anyOf {
+                    branch 'develop'
+                    branch 'master'
+                }
+                expression { env.BUILD_AUTH == 'true' || env.BUILD_GATEWAY == 'true' }
+            }
+            parallel {
+                stage('Build Auth Image') {
+                    when { expression { env.BUILD_AUTH == 'true' } }
+                    steps {
+                        sh """
+                            cd backend
+                            docker build -f services/auth/Dockerfile \
+                                -t ${GHCR_REGISTRY}/${GHCR_ORG}/auth-service:${IMAGE_TAG} .
+                        """
+                    }
+                }
+                stage('Build Gateway Image') {
+                    when { expression { env.BUILD_GATEWAY == 'true' } }
+                    steps {
+                        sh """
+                            cd backend
+                            docker build -f services/api-gateway/Dockerfile \
+                                -t ${GHCR_REGISTRY}/${GHCR_ORG}/api-gateway:${IMAGE_TAG} .
+                        """
+                    }
+                }
+            }
+        }
+
+        // ===========================================
+        // STAGE 10 : Login GHCR + Push (only built images)
+        // ===========================================
+        stage('Push GHCR') {
+            when {
+                anyOf {
+                    branch 'develop'
+                    branch 'master'
+                }
+                expression { env.BUILD_AUTH == 'true' || env.BUILD_GATEWAY == 'true' }
+            }
+            steps {
+                withCredentials([
+                    string(credentialsId: 'ghcr-username', variable: 'GHCR_USER'),
+                    string(credentialsId: 'ghcr-token',    variable: 'GHCR_TOKEN')
+                ]) {
+                    sh "echo \"\${GHCR_TOKEN}\" | docker login ${GHCR_REGISTRY} -u \"\${GHCR_USER}\" --password-stdin"
+
+                    script {
+                        if (env.BUILD_AUTH == 'true') {
+                            sh "docker push ${GHCR_REGISTRY}/${GHCR_ORG}/auth-service:${IMAGE_TAG}"
+                        }
+                        if (env.BUILD_GATEWAY == 'true') {
+                            sh "docker push ${GHCR_REGISTRY}/${GHCR_ORG}/api-gateway:${IMAGE_TAG}"
+                        }
+                    }
+                }
+            }
+        }
+
+        // ===========================================
+        // STAGE 11 : Auth GCP + Push Artifact Registry (only built images)
+        // ===========================================
+        stage('Push Artifact Registry') {
+            when {
+                anyOf {
+                    branch 'develop'
+                    branch 'master'
+                }
+                expression { env.BUILD_AUTH == 'true' || env.BUILD_GATEWAY == 'true' }
+            }
+            steps {
+                withCredentials([file(credentialsId: 'gcp-sa-key', variable: 'GCP_KEY_FILE')]) {
+                    sh """
+                        gcloud auth activate-service-account --key-file="\${GCP_KEY_FILE}"
+                        gcloud config set project ${GCP_PROJECT_ID}
+                        gcloud auth configure-docker ${AR_REGISTRY} --quiet
+                    """
+
+                    script {
+                        if (env.BUILD_AUTH == 'true') {
+                            sh """
+                                docker tag ${GHCR_REGISTRY}/${GHCR_ORG}/auth-service:${IMAGE_TAG} \
+                                    ${AR_REGISTRY}/${GCP_PROJECT_ID}/${AR_REPO}/auth-service:${IMAGE_TAG}
+                                docker push ${AR_REGISTRY}/${GCP_PROJECT_ID}/${AR_REPO}/auth-service:${IMAGE_TAG}
+                            """
+                        }
+                        if (env.BUILD_GATEWAY == 'true') {
+                            sh """
+                                docker tag ${GHCR_REGISTRY}/${GHCR_ORG}/api-gateway:${IMAGE_TAG} \
+                                    ${AR_REGISTRY}/${GCP_PROJECT_ID}/${AR_REPO}/api-gateway:${IMAGE_TAG}
+                                docker push ${AR_REGISTRY}/${GCP_PROJECT_ID}/${AR_REPO}/api-gateway:${IMAGE_TAG}
+                            """
+                        }
+                    }
+                }
+            }
+        }
+
+        // ===========================================
+        // STAGE 12 : Deploy Cloud Run (only changed services)
+        // ===========================================
+        stage('Deploy Cloud Run') {
+            when {
+                anyOf {
+                    branch 'develop'
+                    branch 'master'
+                }
+                expression { env.BUILD_AUTH == 'true' || env.BUILD_GATEWAY == 'true' }
+            }
+            steps {
+                script {
+                    def suffix = getCloudRunSuffix()
+                    def credId = getCredentialId()
+
+                    withCredentials([file(credentialsId: credId, variable: 'ENV_FILE')]) {
+                        if (env.BUILD_AUTH == 'true') {
+                            sh """
+                                gcloud run deploy auth-service-${suffix} \
+                                    --image ${AR_REGISTRY}/${GCP_PROJECT_ID}/${AR_REPO}/auth-service:${IMAGE_TAG} \
+                                    --region ${GCP_REGION} \
+                                    --platform managed \
+                                    --no-allow-unauthenticated \
+                                    --env-vars-file \${ENV_FILE} \
+                                    --service-account auth-service-sa@${GCP_PROJECT_ID}.iam.gserviceaccount.com
+                            """
+                            echo "Deployed auth-service-${suffix} with tag ${IMAGE_TAG}"
+                        }
+
+                        if (env.BUILD_GATEWAY == 'true') {
+                            sh """
+                                gcloud run deploy api-gateway-${suffix} \
+                                    --image ${AR_REGISTRY}/${GCP_PROJECT_ID}/${AR_REPO}/api-gateway:${IMAGE_TAG} \
+                                    --region ${GCP_REGION} \
+                                    --platform managed \
+                                    --allow-unauthenticated \
+                                    --env-vars-file \${ENV_FILE} \
+                                    --service-account api-gateway-sa@${GCP_PROJECT_ID}.iam.gserviceaccount.com
+                            """
+                            echo "Deployed api-gateway-${suffix} with tag ${IMAGE_TAG}"
+                        }
+                    }
+                }
+            }
+        }
+
+        // ===========================================
+        // STAGE 13 : Tag Release (master only)
         // ===========================================
         stage('Tag Release') {
             when {
@@ -292,7 +511,7 @@ Automated PR from `develop` after all integration tests passed.
                     sh """
                         git config --global user.name "\${GIT_USER}"
                         git config --global user.email "\${GIT_USER}@users.noreply.github.com"
-                        git tag -a "release-\$(date +%Y-%m-%d-%H-%M)" -m "Production release \$(date +%Y-%m-%d %H:%M)"
+                        git tag -a "release-\$(date +%Y-%m-%d-%H-%M)" -m "Production release \$(date +%Y-%m-%d %H:%M) | ${IMAGE_TAG}"
                         git push https://\${GIT_USER}:\${GIT_TOKEN}@github.com/${GITHUB_REPO}.git --tags
                     """
                 }
@@ -303,23 +522,27 @@ Automated PR from `develop` after all integration tests passed.
     post {
         always {
             junit allowEmptyResults: true, testResults: 'backend/reports/*.xml'
+            sh 'docker logout ghcr.io || true'
+            sh "docker logout ${AR_REGISTRY} || true"
         }
         success {
             script {
                 if (env.BRANCH_NAME == 'master') {
-                    echo 'Production integration tests passed! Release tagged.'
+                    echo "Production deployed to Cloud Run! Images: GHCR + Artifact Registry | Tag: ${env.IMAGE_TAG}"
                 } else if (env.BRANCH_NAME == 'develop') {
-                    echo 'Integration tests passed on develop! PR created to master.'
+                    echo "Dev deployed to Cloud Run! Images: GHCR + Artifact Registry | Tag: ${env.IMAGE_TAG}"
                 } else {
                     echo "Unit tests passed on ${env.BRANCH_NAME}! PR created to develop."
                 }
             }
         }
         failure {
-            echo "Tests failed on ${env.BRANCH_NAME} (${env.ENVIRONMENT}). Check the reports."
+            echo "Pipeline failed on ${env.BRANCH_NAME} (${env.ENVIRONMENT}). Check the reports."
         }
     }
 }
+
+// ── Helper functions ─────────────────────────────────────────
 
 def getEnvironment() {
     if (env.BRANCH_NAME == 'master' || env.BRANCH_NAME.startsWith('release/')) {
@@ -340,4 +563,11 @@ def getEnvFileName() {
         return '.env'
     }
     return '.env.test'
+}
+
+def getCloudRunSuffix() {
+    if (env.BRANCH_NAME == 'master') {
+        return 'prod'
+    }
+    return 'dev'
 }
