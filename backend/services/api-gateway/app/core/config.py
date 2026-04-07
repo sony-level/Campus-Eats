@@ -5,9 +5,9 @@ from pathlib import Path
 from pydantic_settings import BaseSettings
 
 # Add backend/ to sys.path for shared imports
-backend_dir = Path(__file__).resolve().parents[4]
-if str(backend_dir) not in sys.path:
-    sys.path.insert(0, str(backend_dir))
+backend_dir = os.getenv("BACKEND_DIR") or str(Path(__file__).resolve().parents[4])
+if backend_dir not in sys.path:
+    sys.path.insert(0, backend_dir)
 
 from shared.db.config import ENVIRONMENT
 
