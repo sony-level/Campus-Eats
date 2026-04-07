@@ -470,7 +470,7 @@ Automated PR from `develop` after all integration tests passed.
 
                     withCredentials([
                         file(credentialsId: credId, variable: 'ENV_FILE'),
-                        string(credentialsId: 'jenkins-sa-email', variable: 'JENKINS_SA_EMAIL')
+                        string(credentialsId: 'jenkins-service-account', variable: 'JENKINS_SERVICE_ACCOUNT')
                     ]) {
                         if (env.BUILD_AUTH == 'true') {
                             sh """
@@ -480,7 +480,7 @@ Automated PR from `develop` after all integration tests passed.
                                     --platform managed \
                                     --no-allow-unauthenticated \
                                     --env-vars-file \${ENV_FILE} \
-                                    --service-account ${JENKINS_SA_EMAIL}
+                                    --service-account ${JENKINS_SERVICE_ACCOUNT}@${GCP_PROJECT_ID}.iam.gserviceaccount.com
                             """
                             echo "Deployed auth-service-${suffix} with tag ${IMAGE_TAG}"
                         }
@@ -493,7 +493,7 @@ Automated PR from `develop` after all integration tests passed.
                                     --platform managed \
                                     --allow-unauthenticated \
                                     --env-vars-file \${ENV_FILE} \
-                                    --service-account ${JENKINS_SA_EMAIL}
+                                    --service-account ${JENKINS_SERVICE_ACCOUNT}@${GCP_PROJECT_ID}.iam.gserviceaccount.com
                             """
                             echo "Deployed api-gateway-${suffix} with tag ${IMAGE_TAG}"
                         }
