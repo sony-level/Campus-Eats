@@ -477,7 +477,7 @@ Automated PR from `develop` after all integration tests passed.
                                     --platform managed \
                                     --no-allow-unauthenticated \
                                     --env-vars-file \${ENV_FILE} \
-                                    --service-account auth-service-sa@${GCP_PROJECT_ID}.iam.gserviceaccount.com
+                                    --service-account jenkins-user@${GCP_PROJECT_ID}.iam.gserviceaccount.com
                             """
                             echo "Deployed auth-service-${suffix} with tag ${IMAGE_TAG}"
                         }
@@ -490,7 +490,7 @@ Automated PR from `develop` after all integration tests passed.
                                     --platform managed \
                                     --allow-unauthenticated \
                                     --env-vars-file \${ENV_FILE} \
-                                    --service-account api-gateway-sa@${GCP_PROJECT_ID}.iam.gserviceaccount.com
+                                    --service-account jenkins-user@${GCP_PROJECT_ID}.iam.gserviceaccount.com
                             """
                             echo "Deployed api-gateway-${suffix} with tag ${IMAGE_TAG}"
                         }
