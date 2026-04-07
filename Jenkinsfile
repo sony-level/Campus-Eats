@@ -538,7 +538,7 @@ Automated PR from `develop` after all integration tests passed.
                                     --platform managed \
                                     --allow-unauthenticated \
                                     --env-vars-file \${ENV_FILE} \
-                                    --set-env-vars AUTH_SERVICE_URL=${authUrl},USER_SERVICE_URL=${userUrl} \
+                                    --update-env-vars AUTH_SERVICE_URL=${authUrl},USER_SERVICE_URL=${userUrl} \
                                     --service-account ${JENKINS_SERVICE_ACCOUNT}@${GCP_PROJECT_ID}.iam.gserviceaccount.com
                             """
                             echo "Deployed api-gateway-${suffix} with tag ${IMAGE_TAG}"
