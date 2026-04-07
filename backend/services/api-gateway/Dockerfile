@@ -1,8 +1,12 @@
 # ─── API Gateway Dockerfile ────────────────────────────────────
 # Build context: backend/  (to include shared/ module)
 # Usage: docker build -f services/api-gateway/Dockerfile -t campus-eats-gateway .
+# Maintainer: Sony Level
 # ───────────────────────────────────────────────────────────────
 FROM python:3.13-slim AS base
+
+# Maintainer
+LABEL maintainer="Sony Level"
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
