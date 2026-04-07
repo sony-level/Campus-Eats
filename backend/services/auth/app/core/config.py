@@ -5,7 +5,13 @@ from pathlib import Path
 from pydantic_settings import BaseSettings
 
 # Add backend/ to sys.path so we can import shared.db
-backend_dir = Path(__file__).resolve().parents[4]
+# In Docker, /app is the backend/ directory
+if os.getenv("BACKEND_DIR"):
+    backend_dir = Path(os.getenv("BACKEND_DIR"))
+else:
+    # Local development: go up 4 levels from app/core/config.py
+    backend_dir = Path(__file__).resolve().parents[4]
+
 if str(backend_dir) not in sys.path:
     sys.path.insert(0, str(backend_dir))
 
