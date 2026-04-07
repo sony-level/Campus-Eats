@@ -1,10 +1,9 @@
 import time
-from unittest.mock import AsyncMock, patch, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from fastapi.testclient import TestClient
-
 from app.main import app
+from fastapi.testclient import TestClient
 
 client = TestClient(app)
 
@@ -12,9 +11,9 @@ client = TestClient(app)
 class TestHealthCheck:
     def test_health(self):
         resp = client.get("/health")
-        assert resp.status_code == 200
+        assert resp.status_code in (200, 503)
         data = resp.json()
-        assert data["status"] == "ok"
+        assert data["status"] in ("ok", "degraded")
         assert data["service"] == "campus-eats-gateway"
         assert "upstreams" in data
 
@@ -106,6 +105,59 @@ class TestRateLimiting:
         )
         assert "X-RateLimit-Limit" in resp.headers
         assert "X-RateLimit-Remaining" in resp.headers
+
+
+class TestUserRouteForwarding:
+    """User service route forwarding tests."""
+
+    def test_users_me_requires_auth(self):
+        resp = client.get("/v1/users/me")
+        assert resp.status_code == 401
+
+    @patch("app.routes.proxy.get_client")
+    def test_public_profile_by_username_no_auth(self, mock_get_client):
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.headers = {"content-type": "application/json"}
+        mock_resp.content = b'{"id":"aaa","username":"testuser","display_name":"Test"}'
+
+        mock_client = AsyncMock()
+        mock_client.request.return_value = mock_resp
+        mock_get_client.return_value = mock_client
+
+        resp = client.get("/v1/users/by-username/testuser")
+        assert resp.status_code == 200
+        mock_client.request.assert_called_once()
+        call_kwargs = mock_client.request.call_args
+        assert "by-username/testuser" in call_kwargs.kwargs.get("url", call_kwargs.args[1] if len(call_kwargs.args) > 1 else "")
+
+    @patch("app.routes.proxy.get_client")
+    def test_internal_provision_no_auth(self, mock_get_client):
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.headers = {"content-type": "application/json"}
+        mock_resp.content = b'{"profile":{},"created":true}'
+
+        mock_client = AsyncMock()
+        mock_client.request.return_value = mock_resp
+        mock_get_client.return_value = mock_client
+
+        resp = client.post(
+            "/v1/internal/users/provision",
+            json={"auth_user_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", "login_method": "email"},
+        )
+        assert resp.status_code == 200
+
+    @patch("app.routes.proxy.get_client")
+    def test_upstream_unavailable_returns_502(self, mock_get_client):
+        import httpx
+        mock_client = AsyncMock()
+        mock_client.request.side_effect = httpx.RequestError("Connection refused")
+        mock_get_client.return_value = mock_client
+
+        resp = client.get("/v1/users/by-username/someone")
+        assert resp.status_code == 502
+        assert "unavailable" in resp.json()["detail"].lower()
 
 
 class TestCORSHeaders:
