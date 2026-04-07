@@ -18,6 +18,8 @@ services:
     depends_on:
       auth:
         condition: service_healthy
+      user:
+        condition: service_healthy
     restart: unless-stopped
 
   # ─── Auth Service ────────────────────────────────────────────
@@ -41,7 +43,41 @@ services:
       - USER_SERVICE_BASE_URL=http://user:8002
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+  # ─── User Service ──────────────────────────────────────────
+  user:
+    build:
+      context: .
+      dockerfile: services/user/Dockerfile
+    ports:
+      - "8002:8002"
+    environment:
+      - ENVIRONMENT=test
+      - user=test
+      - password=test
+      - host=test
+      - port=5432
+      - dbname=test
+    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:8002/health')",
+        ]
       interval: 5s
       timeout: 3s
       retries: 5

@@ -52,6 +52,7 @@ class Settings(BaseSettings):
         return [
             ServiceRoute("auth", self.AUTH_SERVICE_URL, "/v1/auth"),
             ServiceRoute("user", self.USER_SERVICE_URL, "/v1/users"),
+            ServiceRoute("user-internal", self.USER_SERVICE_URL, "/v1/internal"),
         ]
 
 
