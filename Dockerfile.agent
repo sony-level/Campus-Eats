@@ -109,23 +109,25 @@ RUN python3 -m pip install --upgrade pip \
         PyJWT \
         cryptography
 
-# ── Create jenkins user and setup SSH with key auth ───────────────
-RUN useradd -m -s /bin/bash jenkins \
-    && mkdir -p /home/jenkins/.ssh \
-    && chmod 700 /home/jenkins/.ssh \
-    && chown -R jenkins:jenkins /home/jenkins \
+# ── Create jenkins user if it doesn't exist and setup SSH with key auth
+RUN if ! id -u jenkins >/dev/null 2>&1; then \
+    useradd -m -s /bin/bash jenkins; \
+    fi && \
+    mkdir -p /home/jenkins/.ssh && \
+    chmod 700 /home/jenkins/.ssh && \
+    chown -R jenkins:jenkins /home/jenkins && \
     # Copy Rust installation to jenkins user
-    && cp -r /root/.cargo /home/jenkins/ \
-    && cp -r /root/.rustup /home/jenkins/ \
-    && chown -R jenkins:jenkins /home/jenkins/.cargo \
-    && chown -R jenkins:jenkins /home/jenkins/.rustup \
+    cp -r /root/.cargo /home/jenkins/ && \
+    cp -r /root/.rustup /home/jenkins/ && \
+    chown -R jenkins:jenkins /home/jenkins/.cargo && \
+    chown -R jenkins:jenkins /home/jenkins/.rustup && \
     # Set default Rust toolchain for jenkins
-    && su - jenkins -c "/home/jenkins/.cargo/bin/rustup default stable" \
+    su - jenkins -c "/home/jenkins/.cargo/bin/rustup default stable" && \
     # Generate SSH key pair for secure authentication
-    && su - jenkins -c "ssh-keygen -t rsa -b 4096 -f /home/jenkins/.ssh/id_rsa -N ''" \
-    && su - jenkins -c "cat /home/jenkins/.ssh/id_rsa.pub >> /home/jenkins/.ssh/authorized_keys" \
-    && chmod 600 /home/jenkins/.ssh/authorized_keys \
-    && chown jenkins:jenkins /home/jenkins/.ssh/authorized_keys
+    su - jenkins -c "ssh-keygen -t rsa -b 4096 -f /home/jenkins/.ssh/id_rsa -N ''" && \
+    su - jenkins -c "cat /home/jenkins/.ssh/id_rsa.pub >> /home/jenkins/.ssh/authorized_keys" && \
+    chmod 600 /home/jenkins/.ssh/authorized_keys && \
+    chown jenkins:jenkins /home/jenkins/.ssh/authorized_keys
 
 # ── Security Hardening ───────────────────────────────────
 # Remove unnecessary packages and files
