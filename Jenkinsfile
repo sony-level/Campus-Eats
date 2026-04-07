@@ -1,6 +1,6 @@
 pipeline {
     agent {
-        label 'multi-agent'
+        label 'jenkins-agent-docker'
     }
     environment {
         // ── General ──────────────────────────────────
