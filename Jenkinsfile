@@ -397,7 +397,7 @@ Automated PR from `develop` after all integration tests passed.
             steps {
                 withCredentials([
                     string(credentialsId: 'ghcr-username', variable: 'GHCR_USER'),
-                    string(credentialsId: 'ghcr-token',    variable: 'GHCR_TOKEN')
+                    string(credentialsId: 'github-token',    variable: 'GHCR_TOKEN')
                 ]) {
                     sh "echo \"\${GHCR_TOKEN}\" | docker login ${GHCR_REGISTRY} -u \"\${GHCR_USER}\" --password-stdin"
 
