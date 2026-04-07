@@ -7,7 +7,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from .core.config import settings
 from .middleware.auth import JWTAuthMiddleware
 from .middleware.rate_limit import RateLimitMiddleware
-from .routes.proxy import router as proxy_router, _client
+from .routes.proxy import _client
+from .routes.proxy import router as proxy_router
 
 logging.basicConfig(
     level=logging.INFO,
@@ -59,11 +60,47 @@ app.add_middleware(JWTAuthMiddleware)
 app.include_router(proxy_router)
 
 
+@app.get("/livez")
+def liveness():
+    """Liveness probe — checks only that the gateway process is running."""
+    return {"status": "ok"}
+
+
 @app.get("/health")
-def health_check():
-    return {
-        "status": "ok",
-        "service": settings.APP_NAME,
-        "env": settings.APP_ENV,
-        "upstreams": {svc.name: svc.base_url for svc in settings.service_routes},
-    }
+async def health_check():
+    import httpx
+
+    upstreams = {}
+    all_healthy = True
+
+    async with httpx.AsyncClient(timeout=5.0) as client:
+        for svc in settings.service_routes:
+            try:
+                resp = await client.get(f"{svc.base_url}/health")
+                healthy = resp.status_code == 200
+                upstreams[svc.name] = {
+                    "url": svc.base_url,
+                    "status": "healthy" if healthy else "unhealthy",
+                    "code": resp.status_code,
+                }
+                if not healthy:
+                    all_healthy = False
+            except Exception as e:
+                upstreams[svc.name] = {
+                    "url": svc.base_url,
+                    "status": "unreachable",
+                    "error": str(e),
+                }
+                all_healthy = False
+
+    status_code = 200 if all_healthy else 503
+    from fastapi.responses import JSONResponse
+    return JSONResponse(
+        status_code=status_code,
+        content={
+            "status": "ok" if all_healthy else "degraded",
+            "service": settings.APP_NAME,
+            "env": settings.APP_ENV,
+            "upstreams": upstreams,
+        },
+    )
