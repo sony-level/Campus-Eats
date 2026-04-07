@@ -1,0 +1,48 @@
+version: "3.9"
+
+services:
+  # ─── API Gateway ─────────────────────────────────────────────
+  api-gateway:
+    build:
+      context: .
+      dockerfile: services/api-gateway/Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      - ENVIRONMENT=test
+      - SUPABASE_URL=https://test.supabase.co
+      - SUPABASE_ANON_KEY=test-key
+      - SUPABASE_JWT_SECRET=test-secret
+      - AUTH_SERVICE_URL=http://auth:8001
+      - USER_SERVICE_URL=http://user:8002
+    depends_on:
+      auth:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ─── Auth Service ────────────────────────────────────────────
+  auth:
+    build:
+      context: .
+      dockerfile: services/auth/Dockerfile
+    ports:
+      - "8001:8001"
+    environment:
+      - ENVIRONMENT=test
+      - user=test
+      - password=test
+      - host=test
+      - port=5432
+      - dbname=test
+      - SUPABASE_URL=https://test.supabase.co
+      - SUPABASE_ANON_KEY=test-key
+      - SUPABASE_SERVICE_ROLE_KEY=test-key
+      - SUPABASE_REDIRECT_URL=http://localhost:8001/v1/auth/callback
+      - USER_SERVICE_BASE_URL=http://user:8002
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
