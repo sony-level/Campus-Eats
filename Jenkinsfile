@@ -521,6 +521,16 @@ Automated PR from `develop` after all integration tests passed.
                         }
 
                         if (env.BUILD_GATEWAY == 'true') {
+                            def authUrl = sh(
+                                script: "gcloud run services describe auth-service-${suffix} --region ${GCP_REGION} --format 'value(status.url)'",
+                                returnStdout: true
+                            ).trim()
+                            def userUrl = sh(
+                                script: "gcloud run services describe user-service-${suffix} --region ${GCP_REGION} --format 'value(status.url)'",
+                                returnStdout: true
+                            ).trim()
+                            echo "Discovered upstream URLs: auth=${authUrl} user=${userUrl}"
+
                             sh """
                                 gcloud run deploy api-gateway-${suffix} \
                                     --image ${AR_REGISTRY}/${GCP_PROJECT_ID}/${AR_REPO}/api-gateway:${IMAGE_TAG} \
@@ -528,6 +538,7 @@ Automated PR from `develop` after all integration tests passed.
                                     --platform managed \
                                     --allow-unauthenticated \
                                     --env-vars-file \${ENV_FILE} \
+                                    --set-env-vars AUTH_SERVICE_URL=${authUrl},USER_SERVICE_URL=${userUrl} \
                                     --service-account ${JENKINS_SERVICE_ACCOUNT}@${GCP_PROJECT_ID}.iam.gserviceaccount.com
                             """
                             echo "Deployed api-gateway-${suffix} with tag ${IMAGE_TAG}"
