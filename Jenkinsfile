@@ -351,14 +351,11 @@ Automated PR from `develop` after all integration tests passed.
         }
 
         // ===========================================
-        // STAGE 9 : Docker Build (develop + master, only changed services)
+        // STAGE 9 : Docker Build (only on develop, reuse on master)
         // ===========================================
         stage('Docker Build') {
             when {
-                anyOf {
-                    branch 'develop'
-                    branch 'master'
-                }
+                branch 'develop'
                 expression { env.BUILD_AUTH == 'true' || env.BUILD_USER == 'true' || env.BUILD_GATEWAY == 'true' }
             }
             parallel {
@@ -525,12 +522,12 @@ Automated PR from `develop` after all integration tests passed.
                             sh """
                                 gcloud run services add-iam-policy-binding auth-service-${suffix} \
                                     --region ${GCP_REGION} \
-                                    --member serviceAccount:${JENKINS_SERVICE_ACCOUNT}@${GCP_PROJECT_ID}.iam.gserviceaccount.com \
+                                    --member "serviceAccount:${JENKINS_SERVICE_ACCOUNT}@${GCP_PROJECT_ID}.iam.gserviceaccount.com" \
                                     --role roles/run.invoker --quiet
 
                                 gcloud run services add-iam-policy-binding user-service-${suffix} \
                                     --region ${GCP_REGION} \
-                                    --member serviceAccount:${JENKINS_SERVICE_ACCOUNT}@${GCP_PROJECT_ID}.iam.gserviceaccount.com \
+                                    --member "serviceAccount:${JENKINS_SERVICE_ACCOUNT}@${GCP_PROJECT_ID}.iam.gserviceaccount.com" \
                                     --role roles/run.invoker --quiet
                             """
 
@@ -568,7 +565,75 @@ Automated PR from `develop` after all integration tests passed.
         }
 
         // ===========================================
-        // STAGE 13 : Tag Release (master only)
+        // STAGE 13 : Create Pull Request (after successful deployment)
+        // ===========================================
+        stage('Create Pull Request') {
+            when {
+                anyOf {
+                    branch 'develop'
+                    branch 'feature/*'
+                    branch 'hotfix/*'
+                }
+            }
+            steps {
+                script {
+                    def targetBranch = 'develop'
+                    def prTitle = "Deploy ${env.BRANCH_NAME} to Production"
+                    def prBody = """
+## Deployment Summary
+
+**Branch**: ${env.BRANCH_NAME}  
+**Environment**: ${env.ENVIRONMENT}  
+**Image Tag**: ${env.IMAGE_TAG}  
+
+### Services Deployed Successfully:
+- **Auth Service**: ${AR_REGISTRY}/${GCP_PROJECT_ID}/${AR_REPO}/auth-service:${env.IMAGE_TAG}
+- **User Service**: ${AR_REGISTRY}/${GCP_PROJECT_ID}/${AR_REPO}/user-service:${env.IMAGE_TAG}  
+- **API Gateway**: ${AR_REGISTRY}/${GCP_PROJECT_ID}/${AR_REPO}/api-gateway:${env.IMAGE_TAG}
+
+### Next Steps:
+- [ ] Review and merge to deploy to production
+- [ ] Images will be reused from dev registry (no rebuild needed)
+- [ ] Production deployment will use the same image tags
+
+### Verification:
+- [ ] All health checks passing
+- [ ] Service-to-service authentication working
+- [ ] API Gateway routing functional
+
+---
+
+*Automated PR created by Jenkins pipeline*
+                    """
+                    
+                    withCredentials([usernamePassword(credentialsId: 'github-credentials', usernameVariable: 'GIT_USER', passwordVariable: 'GIT_TOKEN')]) {
+                        // Check if PR already exists
+                        def prExists = sh(
+                            script: "gh pr list --head ${env.BRANCH_NAME} --base ${targetBranch} --repo ${GITHUB_REPO} --json number --jq 'length'",
+                            returnStdout: true
+                        ).trim()
+                        
+                        if (prExists == '0') {
+                            echo "Creating Pull Request from ${env.BRANCH_NAME} to ${targetBranch}"
+                            sh """
+                                gh pr create \
+                                    --base ${targetBranch} \
+                                    --head ${env.BRANCH_NAME} \
+                                    --title "${prTitle}" \
+                                    --body "${prBody}" \
+                                    --repo ${GITHUB_REPO} \
+                                    --label "automated-pr,deployment-ready"
+                            """
+                        } else {
+                            echo "Pull Request already exists from ${env.BRANCH_NAME} to ${targetBranch}"
+                        }
+                    }
+                }
+            }
+        }
+
+        // ===========================================
+        // STAGE 14 : Tag Release (master only)
         // ===========================================
         stage('Tag Release') {
             when {
