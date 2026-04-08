@@ -22,7 +22,7 @@ backend/
     ├── api-gateway/      # API Gateway — imports shared.db.config (no SQLAlchemy)
     └── user/             # User service — imports shared.db
 ```
-
+ 
 ---
 
 ## File Architecture
