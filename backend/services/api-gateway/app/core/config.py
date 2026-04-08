@@ -14,7 +14,7 @@ from shared.db.config import ENVIRONMENT
 
 class ServiceRoute:
     """Defines a downstream service route."""
-    def __init__(self, name: str, base_url: str, prefix: str):
+    def __init__(self, name: str, base_url: str, prefix: str): 
         self.name = name
         self.base_url = base_url
         self.prefix = prefix
