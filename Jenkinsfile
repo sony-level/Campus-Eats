@@ -532,19 +532,19 @@ Automated PR from `develop` after all integration tests passed.
                             echo "Discovered upstream URLs: auth=${authUrl} user=${userUrl}"
 
                             sh """
-                                cp \${ENV_FILE} /tmp/gateway-env.yaml
-                                echo "AUTH_SERVICE_URL: '${authUrl}'" >> /tmp/gateway-env.yaml
-                                echo "USER_SERVICE_URL: '${userUrl}'" >> /tmp/gateway-env.yaml
+                                cp \${ENV_FILE} \${WORKSPACE}/gateway-env.yaml
+                                echo "AUTH_SERVICE_URL: '${authUrl}'" >> \${WORKSPACE}/gateway-env.yaml
+                                echo "USER_SERVICE_URL: '${userUrl}'" >> \${WORKSPACE}/gateway-env.yaml
 
                                 gcloud run deploy api-gateway-${suffix} \
                                     --image ${AR_REGISTRY}/${GCP_PROJECT_ID}/${AR_REPO}/api-gateway:${IMAGE_TAG} \
                                     --region ${GCP_REGION} \
                                     --platform managed \
                                     --allow-unauthenticated \
-                                    --env-vars-file /tmp/gateway-env.yaml \
+                                    --env-vars-file \${WORKSPACE}/gateway-env.yaml \
                                     --service-account ${JENKINS_SERVICE_ACCOUNT}@${GCP_PROJECT_ID}.iam.gserviceaccount.com
 
-                                rm -f /tmp/gateway-env.yaml
+                                rm -f \${WORKSPACE}/gateway-env.yaml
                             """
                             echo "Deployed api-gateway-${suffix} with tag ${IMAGE_TAG}"
                         }
