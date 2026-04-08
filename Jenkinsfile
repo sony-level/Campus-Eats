@@ -521,6 +521,19 @@ Automated PR from `develop` after all integration tests passed.
                         }
 
                         if (env.BUILD_GATEWAY == 'true') {
+                            // Grant gateway service account access to invoke downstream services
+                            sh """
+                                gcloud run services add-iam-policy-binding auth-service-${suffix} \
+                                    --region ${GCP_REGION} \
+                                    --member serviceAccount:${JENKINS_SERVICE_ACCOUNT}@${GCP_PROJECT_ID}.iam.gserviceaccount.com \
+                                    --role roles/run.invoker --quiet
+
+                                gcloud run services add-iam-policy-binding user-service-${suffix} \
+                                    --region ${GCP_REGION} \
+                                    --member serviceAccount:${JENKINS_SERVICE_ACCOUNT}@${GCP_PROJECT_ID}.iam.gserviceaccount.com \
+                                    --role roles/run.invoker --quiet
+                            """
+
                             def authUrl = sh(
                                 script: "gcloud run services describe auth-service-${suffix} --region ${GCP_REGION} --format 'value(status.url)'",
                                 returnStdout: true
@@ -533,9 +546,9 @@ Automated PR from `develop` after all integration tests passed.
 
                             sh """
                                 TEMP_ENV=\$(mktemp --suffix=.yaml)
-                                cat \${ENV_FILE} > \${TEMP_ENV}
-                                echo "AUTH_SERVICE_URL=${authUrl}" >> \${TEMP_ENV}
-                                echo "USER_SERVICE_URL=${userUrl}" >> \${TEMP_ENV}
+                                grep -v '^#' \${ENV_FILE} | grep -v '^\$' | sed "s/=\\(.*\\)/: '\\1'/" > \${TEMP_ENV}
+                                echo "AUTH_SERVICE_URL: '${authUrl}'" >> \${TEMP_ENV}
+                                echo "USER_SERVICE_URL: '${userUrl}'" >> \${TEMP_ENV}
 
                                 gcloud run deploy api-gateway-${suffix} \
                                     --image ${AR_REGISTRY}/${GCP_PROJECT_ID}/${AR_REPO}/api-gateway:${IMAGE_TAG} \

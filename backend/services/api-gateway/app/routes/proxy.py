@@ -1,8 +1,9 @@
 import logging
+import os
 
 import httpx
 from fastapi import APIRouter, Request
-from fastapi.responses import StreamingResponse, JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from ..core.config import settings
 
@@ -13,12 +14,34 @@ router = APIRouter()
 # Build a persistent async client (reused across requests)
 _client: httpx.AsyncClient | None = None
 
+# Cache for Cloud Run identity tokens (audience -> token)
+_id_token_cache: dict[str, str] = {}
+
 
 async def get_client() -> httpx.AsyncClient:
     global _client
     if _client is None or _client.is_closed:
         _client = httpx.AsyncClient(timeout=30.0, follow_redirects=True)
     return _client
+
+
+async def _get_cloud_run_id_token(audience: str) -> str | None:
+    """Fetch an identity token from the GCE metadata server (Cloud Run only)."""
+    if not os.getenv("K_SERVICE"):
+        return None
+    try:
+        client = await get_client()
+        resp = await client.get(
+            "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity",
+            params={"audience": audience},
+            headers={"Metadata-Flavor": "Google"},
+            timeout=2.0,
+        )
+        if resp.status_code == 200:
+            return resp.text
+    except Exception as e:
+        logger.warning(f"Failed to fetch identity token for {audience}: {e}")
+    return None
 
 
 def _find_upstream(path: str) -> tuple[str, str] | None:
@@ -50,6 +73,11 @@ async def _proxy(request: Request, method: str) -> StreamingResponse | JSONRespo
     if hasattr(request.state, "user_id") and request.state.user_id:
         headers["X-User-Id"] = str(request.state.user_id)
         headers["X-User-Role"] = str(getattr(request.state, "user_role", "authenticated"))
+
+    # Cloud Run service-to-service authentication
+    id_token = await _get_cloud_run_id_token(base_url)
+    if id_token:
+        headers["Authorization"] = f"Bearer {id_token}"
 
     # Forward client IP
     client_ip = request.headers.get("X-Forwarded-For") or (request.client.host if request.client else "")
