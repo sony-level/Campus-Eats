@@ -67,7 +67,7 @@ def liveness():
 
 
 @app.get("/health")
-async def health_check():
+async def health_check(): 
     import httpx
 
     upstreams = {}

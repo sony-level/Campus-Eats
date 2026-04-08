@@ -533,10 +533,9 @@ Automated PR from `develop` after all integration tests passed.
 
                             sh """
                                 TEMP_ENV=\$(mktemp --suffix=.yaml)
-                                cat > \${TEMP_ENV} << EOF
-AUTH_SERVICE_URL: '${authUrl}'
-USER_SERVICE_URL: '${userUrl}'
-EOF
+                                cat \${ENV_FILE} > \${TEMP_ENV}
+                                echo "AUTH_SERVICE_URL=${authUrl}" >> \${TEMP_ENV}
+                                echo "USER_SERVICE_URL=${userUrl}" >> \${TEMP_ENV}
 
                                 gcloud run deploy api-gateway-${suffix} \
                                     --image ${AR_REGISTRY}/${GCP_PROJECT_ID}/${AR_REPO}/api-gateway:${IMAGE_TAG} \
