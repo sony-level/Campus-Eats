@@ -24,4 +24,5 @@ node_modules/
 dist/
 build/
 API.md
+frontend/
 
