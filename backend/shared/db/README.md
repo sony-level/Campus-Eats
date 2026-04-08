@@ -317,7 +317,7 @@ To have a new service use shared/db:
 
 2. **If the service has its own models**: create a local `Base` + dedicated Alembic setup
 3. **If the service doesn't need DB** (like api-gateway): import only `ENVIRONMENT`
-4. **Add to Jenkinsfile**: deps, unit tests, integration tests
+4. **Add to Jenkinsfile**: deps, unit tests, integration tests 
 
 ---
 
