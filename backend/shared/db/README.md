@@ -2,7 +2,7 @@
 
 ## Overview
 
-The `shared/db/` module centralizes **all database configuration and connection logic** for PostgreSQL.  
+The `shared/db/` module centralizes **all database configuration and connection logic** for PostgreSQL.   
 Each microservice (auth, user, api-gateway…) imports from this module instead of duplicating logic.
 
 ```
