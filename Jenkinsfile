@@ -532,10 +532,11 @@ Automated PR from `develop` after all integration tests passed.
                             echo "Discovered upstream URLs: auth=${authUrl} user=${userUrl}"
 
                             sh """
-                                TEMP_ENV=\$(mktemp)
-                                cp \${ENV_FILE} \${TEMP_ENV}
-                                echo "AUTH_SERVICE_URL: '${authUrl}'" >> \${TEMP_ENV}
-                                echo "USER_SERVICE_URL: '${userUrl}'" >> \${TEMP_ENV}
+                                TEMP_ENV=\$(mktemp --suffix=.yaml)
+                                cat > \${TEMP_ENV} << EOF
+AUTH_SERVICE_URL: '${authUrl}'
+USER_SERVICE_URL: '${userUrl}'
+EOF
 
                                 gcloud run deploy api-gateway-${suffix} \
                                     --image ${AR_REGISTRY}/${GCP_PROJECT_ID}/${AR_REPO}/api-gateway:${IMAGE_TAG} \
