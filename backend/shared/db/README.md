@@ -2,7 +2,7 @@
 
 ## Overview
 
-The `shared/db/` module centralizes **all database configuration and connection logic** for PostgreSQL.  
+The `shared/db/` module centralizes **all database configuration and connection logic** for PostgreSQL.   
 Each microservice (auth, user, api-gateway…) imports from this module instead of duplicating logic.
 
 ```
@@ -22,7 +22,7 @@ backend/
     ├── api-gateway/      # API Gateway — imports shared.db.config (no SQLAlchemy)
     └── user/             # User service — imports shared.db
 ```
-
+ 
 ---
 
 ## File Architecture
@@ -317,7 +317,7 @@ To have a new service use shared/db:
 
 2. **If the service has its own models**: create a local `Base` + dedicated Alembic setup
 3. **If the service doesn't need DB** (like api-gateway): import only `ENVIRONMENT`
-4. **Add to Jenkinsfile**: deps, unit tests, integration tests
+4. **Add to Jenkinsfile**: deps, unit tests, integration tests  
 
 ---
 

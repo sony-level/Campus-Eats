@@ -58,12 +58,14 @@ pipeline {
                     if (changes == 'ALL') {
                         env.BUILD_AUTH    = 'true'
                         env.BUILD_GATEWAY = 'true'
+                        env.BUILD_USER    = 'true'
                     } else {
                         env.BUILD_AUTH    = (changes.contains('backend/services/auth/') || changes.contains('backend/shared/')) ? 'true' : 'false'
+                        env.BUILD_USER    = (changes.contains('backend/services/user/') || changes.contains('backend/shared/')) ? 'true' : 'false'
                         env.BUILD_GATEWAY = (changes.contains('backend/services/api-gateway/') || changes.contains('backend/shared/')) ? 'true' : 'false'
                     }
 
-                    echo "Build auth: ${env.BUILD_AUTH} | Build gateway: ${env.BUILD_GATEWAY}"
+                    echo "Build auth: ${env.BUILD_AUTH} | Build user: ${env.BUILD_USER} | Build gateway: ${env.BUILD_GATEWAY}"
                 }
             }
         }
@@ -349,15 +351,12 @@ Automated PR from `develop` after all integration tests passed.
         }
 
         // ===========================================
-        // STAGE 9 : Docker Build (develop + master, only changed services)
+        // STAGE 9 : Docker Build (only on develop, reuse on master)
         // ===========================================
         stage('Docker Build') {
             when {
-                anyOf {
-                    branch 'develop'
-                    branch 'master'
-                }
-                expression { env.BUILD_AUTH == 'true' || env.BUILD_GATEWAY == 'true' }
+                branch 'develop'
+                expression { env.BUILD_AUTH == 'true' || env.BUILD_USER == 'true' || env.BUILD_GATEWAY == 'true' }
             }
             parallel {
                 stage('Build Auth Image') {
@@ -367,6 +366,16 @@ Automated PR from `develop` after all integration tests passed.
                             cd backend
                             docker build -f services/auth/Dockerfile \
                                 -t ${GHCR_REGISTRY}/${GHCR_ORG}/auth-service:${IMAGE_TAG} .
+                        """
+                    }
+                }
+                stage('Build User Image') {
+                    when { expression { env.BUILD_USER == 'true' } }
+                    steps {
+                        sh """
+                            cd backend
+                            docker build -f services/user/Dockerfile \
+                                -t ${GHCR_REGISTRY}/${GHCR_ORG}/user-service:${IMAGE_TAG} .
                         """
                     }
                 }
@@ -392,7 +401,7 @@ Automated PR from `develop` after all integration tests passed.
                     branch 'develop'
                     branch 'master'
                 }
-                expression { env.BUILD_AUTH == 'true' || env.BUILD_GATEWAY == 'true' }
+                expression { env.BUILD_AUTH == 'true' || env.BUILD_USER == 'true' || env.BUILD_GATEWAY == 'true' }
             }
             steps {
                 withCredentials([
@@ -404,6 +413,9 @@ Automated PR from `develop` after all integration tests passed.
                     script {
                         if (env.BUILD_AUTH == 'true') {
                             sh "docker push ${GHCR_REGISTRY}/${GHCR_ORG}/auth-service:${IMAGE_TAG}"
+                        }
+                        if (env.BUILD_USER == 'true') {
+                            sh "docker push ${GHCR_REGISTRY}/${GHCR_ORG}/user-service:${IMAGE_TAG}"
                         }
                         if (env.BUILD_GATEWAY == 'true') {
                             sh "docker push ${GHCR_REGISTRY}/${GHCR_ORG}/api-gateway:${IMAGE_TAG}"
@@ -422,7 +434,7 @@ Automated PR from `develop` after all integration tests passed.
                     branch 'develop'
                     branch 'master'
                 }
-                expression { env.BUILD_AUTH == 'true' || env.BUILD_GATEWAY == 'true' }
+                expression { env.BUILD_AUTH == 'true' || env.BUILD_USER == 'true' || env.BUILD_GATEWAY == 'true' }
             }
             steps {
                 withCredentials([file(credentialsId: 'gcp-sa-key', variable: 'GCP_KEY_FILE')]) {
@@ -438,6 +450,13 @@ Automated PR from `develop` after all integration tests passed.
                                 docker tag ${GHCR_REGISTRY}/${GHCR_ORG}/auth-service:${IMAGE_TAG} \
                                     ${AR_REGISTRY}/${GCP_PROJECT_ID}/${AR_REPO}/auth-service:${IMAGE_TAG}
                                 docker push ${AR_REGISTRY}/${GCP_PROJECT_ID}/${AR_REPO}/auth-service:${IMAGE_TAG}
+                            """
+                        }
+                        if (env.BUILD_USER == 'true') {
+                            sh """
+                                docker tag ${GHCR_REGISTRY}/${GHCR_ORG}/user-service:${IMAGE_TAG} \
+                                    ${AR_REGISTRY}/${GCP_PROJECT_ID}/${AR_REPO}/user-service:${IMAGE_TAG}
+                                docker push ${AR_REGISTRY}/${GCP_PROJECT_ID}/${AR_REPO}/user-service:${IMAGE_TAG}
                             """
                         }
                         if (env.BUILD_GATEWAY == 'true') {
@@ -461,14 +480,17 @@ Automated PR from `develop` after all integration tests passed.
                     branch 'develop'
                     branch 'master'
                 }
-                expression { env.BUILD_AUTH == 'true' || env.BUILD_GATEWAY == 'true' }
+                expression { env.BUILD_AUTH == 'true' || env.BUILD_USER == 'true' || env.BUILD_GATEWAY == 'true' }
             }
             steps {
                 script {
                     def suffix = getCloudRunSuffix()
                     def credId = getCredentialId()
 
-                    withCredentials([file(credentialsId: credId, variable: 'ENV_FILE')]) {
+                    withCredentials([
+                        file(credentialsId: credId, variable: 'ENV_FILE'),
+                        string(credentialsId: 'jenkins-service-account', variable: 'JENKINS_SERVICE_ACCOUNT')
+                    ]) {
                         if (env.BUILD_AUTH == 'true') {
                             sh """
                                 gcloud run deploy auth-service-${suffix} \
@@ -477,20 +499,63 @@ Automated PR from `develop` after all integration tests passed.
                                     --platform managed \
                                     --no-allow-unauthenticated \
                                     --env-vars-file \${ENV_FILE} \
-                                    --service-account auth-service-sa@${GCP_PROJECT_ID}.iam.gserviceaccount.com
+                                    --service-account ${JENKINS_SERVICE_ACCOUNT}@${GCP_PROJECT_ID}.iam.gserviceaccount.com
                             """
                             echo "Deployed auth-service-${suffix} with tag ${IMAGE_TAG}"
                         }
 
-                        if (env.BUILD_GATEWAY == 'true') {
+                        if (env.BUILD_USER == 'true') {
                             sh """
+                                gcloud run deploy user-service-${suffix} \
+                                    --image ${AR_REGISTRY}/${GCP_PROJECT_ID}/${AR_REPO}/user-service:${IMAGE_TAG} \
+                                    --region ${GCP_REGION} \
+                                    --platform managed \
+                                    --no-allow-unauthenticated \
+                                    --env-vars-file \${ENV_FILE} \
+                                    --service-account ${JENKINS_SERVICE_ACCOUNT}@${GCP_PROJECT_ID}.iam.gserviceaccount.com
+                            """
+                            echo "Deployed user-service-${suffix} with tag ${IMAGE_TAG}"
+                        }
+
+                        if (env.BUILD_GATEWAY == 'true') {
+                            // Grant gateway service account access to invoke downstream services
+                            sh """
+                                gcloud run services add-iam-policy-binding auth-service-${suffix} \
+                                    --region ${GCP_REGION} \
+                                    --member "serviceAccount:${JENKINS_SERVICE_ACCOUNT}@${GCP_PROJECT_ID}.iam.gserviceaccount.com" \
+                                    --role roles/run.invoker --quiet
+
+                                gcloud run services add-iam-policy-binding user-service-${suffix} \
+                                    --region ${GCP_REGION} \
+                                    --member "serviceAccount:${JENKINS_SERVICE_ACCOUNT}@${GCP_PROJECT_ID}.iam.gserviceaccount.com" \
+                                    --role roles/run.invoker --quiet
+                            """
+
+                            def authUrl = sh(
+                                script: "gcloud run services describe auth-service-${suffix} --region ${GCP_REGION} --format 'value(status.url)'",
+                                returnStdout: true
+                            ).trim()
+                            def userUrl = sh(
+                                script: "gcloud run services describe user-service-${suffix} --region ${GCP_REGION} --format 'value(status.url)'",
+                                returnStdout: true
+                            ).trim()
+                            echo "Discovered upstream URLs: auth=${authUrl} user=${userUrl}"
+
+                            sh """
+                                TEMP_ENV=\$(mktemp --suffix=.yaml)
+                                grep -v '^#' \${ENV_FILE} | grep -v '^\$' | sed "s/=\\(.*\\)/: '\\1'/" > \${TEMP_ENV}
+                                echo "AUTH_SERVICE_URL: '${authUrl}'" >> \${TEMP_ENV}
+                                echo "USER_SERVICE_URL: '${userUrl}'" >> \${TEMP_ENV}
+
                                 gcloud run deploy api-gateway-${suffix} \
                                     --image ${AR_REGISTRY}/${GCP_PROJECT_ID}/${AR_REPO}/api-gateway:${IMAGE_TAG} \
                                     --region ${GCP_REGION} \
                                     --platform managed \
                                     --allow-unauthenticated \
-                                    --env-vars-file \${ENV_FILE} \
-                                    --service-account api-gateway-sa@${GCP_PROJECT_ID}.iam.gserviceaccount.com
+                                    --env-vars-file \${TEMP_ENV} \
+                                    --service-account ${JENKINS_SERVICE_ACCOUNT}@${GCP_PROJECT_ID}.iam.gserviceaccount.com
+
+                                rm -f \${TEMP_ENV}
                             """
                             echo "Deployed api-gateway-${suffix} with tag ${IMAGE_TAG}"
                         }
@@ -500,7 +565,75 @@ Automated PR from `develop` after all integration tests passed.
         }
 
         // ===========================================
-        // STAGE 13 : Tag Release (master only)
+        // STAGE 13 : Create Pull Request (after successful deployment)
+        // ===========================================
+        stage('Create Pull Request') {
+            when {
+                anyOf {
+                    branch 'develop'
+                    branch 'feature/*'
+                    branch 'hotfix/*'
+                }
+            }
+            steps {
+                script {
+                    def targetBranch = 'develop'
+                    def prTitle = "Deploy ${env.BRANCH_NAME} to Production"
+                    def prBody = """
+## Deployment Summary
+
+**Branch**: ${env.BRANCH_NAME}  
+**Environment**: ${env.ENVIRONMENT}  
+**Image Tag**: ${env.IMAGE_TAG}  
+
+### Services Deployed Successfully:
+- **Auth Service**: ${AR_REGISTRY}/${GCP_PROJECT_ID}/${AR_REPO}/auth-service:${env.IMAGE_TAG}
+- **User Service**: ${AR_REGISTRY}/${GCP_PROJECT_ID}/${AR_REPO}/user-service:${env.IMAGE_TAG}  
+- **API Gateway**: ${AR_REGISTRY}/${GCP_PROJECT_ID}/${AR_REPO}/api-gateway:${env.IMAGE_TAG}
+
+### Next Steps:
+- [ ] Review and merge to deploy to production
+- [ ] Images will be reused from dev registry (no rebuild needed)
+- [ ] Production deployment will use the same image tags
+
+### Verification:
+- [ ] All health checks passing
+- [ ] Service-to-service authentication working
+- [ ] API Gateway routing functional
+
+---
+
+*Automated PR created by Jenkins pipeline*
+                    """
+                    
+                    withCredentials([usernamePassword(credentialsId: 'github-credentials', usernameVariable: 'GIT_USER', passwordVariable: 'GIT_TOKEN')]) {
+                        // Check if PR already exists
+                        def prExists = sh(
+                            script: "gh pr list --head ${env.BRANCH_NAME} --base ${targetBranch} --repo ${GITHUB_REPO} --json number --jq 'length'",
+                            returnStdout: true
+                        ).trim()
+                        
+                        if (prExists == '0') {
+                            echo "Creating Pull Request from ${env.BRANCH_NAME} to ${targetBranch}"
+                            sh """
+                                gh pr create \
+                                    --base ${targetBranch} \
+                                    --head ${env.BRANCH_NAME} \
+                                    --title "${prTitle}" \
+                                    --body "${prBody}" \
+                                    --repo ${GITHUB_REPO} \
+                                    --label "automated-pr,deployment-ready"
+                            """
+                        } else {
+                            echo "Pull Request already exists from ${env.BRANCH_NAME} to ${targetBranch}"
+                        }
+                    }
+                }
+            }
+        }
+
+        // ===========================================
+        // STAGE 14 : Tag Release (master only)
         // ===========================================
         stage('Tag Release') {
             when {

@@ -53,6 +53,11 @@ yarn-error.*
 *.tsbuildinfo
 
 app-example
+# Build artifacts
+dist/
+build/
+API.md
+frontend/
 
 # generated native folders
 /ios

@@ -8,4 +8,4 @@ alembic
 httpx
 python-dotenv
 psycopg2-binary
-pytest
+pytest 

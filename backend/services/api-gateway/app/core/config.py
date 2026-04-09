@@ -14,7 +14,7 @@ from shared.db.config import ENVIRONMENT
 
 class ServiceRoute:
     """Defines a downstream service route."""
-    def __init__(self, name: str, base_url: str, prefix: str):
+    def __init__(self, name: str, base_url: str, prefix: str): 
         self.name = name
         self.base_url = base_url
         self.prefix = prefix
@@ -32,8 +32,8 @@ class Settings(BaseSettings):
     SUPABASE_JWT_SECRET: str = os.getenv("SUPABASE_JWT_SECRET", "")
 
     # Downstream services
-    AUTH_SERVICE_URL: str = os.getenv("AUTH_SERVICE_URL", "http://localhost:8001")
-    USER_SERVICE_URL: str = os.getenv("USER_SERVICE_URL", "http://localhost:8002")
+    AUTH_SERVICE_URL: str = os.getenv("AUTH_SERVICE_URL", "http://localhost:8080")
+    USER_SERVICE_URL: str = os.getenv("USER_SERVICE_URL", "http://localhost:8080")
 
     # CORS
     CORS_ORIGINS: str = os.getenv("CORS_ORIGINS", "http://localhost:3000,http://localhost:5173")
@@ -52,6 +52,7 @@ class Settings(BaseSettings):
         return [
             ServiceRoute("auth", self.AUTH_SERVICE_URL, "/v1/auth"),
             ServiceRoute("user", self.USER_SERVICE_URL, "/v1/users"),
+            ServiceRoute("user-internal", self.USER_SERVICE_URL, "/v1/internal"),
         ]
 
 
