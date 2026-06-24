@@ -1,6 +1,6 @@
 # Campus-Eats
 
-A microservice-based food ordering platform for campus environments.
+A microservice-based food ordering platform for campus environments. 
 
 ## Architecture
 
